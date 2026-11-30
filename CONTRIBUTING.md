@@ -300,8 +300,48 @@ Une erreur de plugin empêche le démarrage. Les hooks facultatifs sont ignorés
 déclarés.
 
 Le serveur s’appuie sur le SDK officiel `mcp>=2.3,<3`. Les logs vont sur stderr pour préserver les
-messages du transport stdio. HTTP écoute sur `127.0.0.1:<port>/mcp` et conserve les protections
-réseau du SDK.
+messages du transport stdio. HTTP écoute par défaut sur `127.0.0.1:<port>/mcp`. `serve --ip` accepte
+une adresse IPv4 ou IPv6 validée avant le chargement des plugins et la transmet
+au SDK ; l’option est ignorée en stdio. Les noms DNS sont refusés.
+Le SDK applique ses protections DNS rebinding automatiques aux adresses loopback
+usuelles ; yamcps ne désactive ni ne remplace sa configuration de sécurité.
+Une écoute hors loopback constitue une ouverture réseau explicite.
+`--ip` conserve l’écoute locale pour les clients existants.
+
+### Authentification HTTP obligatoire
+
+La CLI charge le token depuis la clé `YAMCPS_YAMCPS_SERVER_BEARER_TOKEN` du
+coffre sélectionné, avant toute importation de plugin. Le namespace
+`yamcps-server` est réservé au moteur. La commande existante
+`yamcps secrets set --connector yamcps-server --name bearer-token` utilise la
+saisie masquée et le chiffrement habituels, sans plugin dédié. Aucun fallback
+vers l’environnement ou le fichier JSON n’est utilisé pour ce token.
+Un token manquant, invalide ou un coffre illisible empêche l’écoute HTTP.
+Stdio ne charge pas ce secret serveur.
+
+`yamcps.http_auth.run_authenticated_http` construit l’application publique
+`MCPServer.streamable_http_app(host=...)` et ajoute un middleware ASGI avant de
+la lancer avec Uvicorn, déjà fourni par le SDK. Le cycle de vie, les sessions et
+les protections réseau du SDK sont conservés. Le middleware exige exactement un
+en-tête Authorization Bearer valide pour chaque requête HTTP, avant le traitement
+MCP ; les méthodes GET, POST et DELETE sont toutes protégées. Les comparaisons
+utilisent `hmac.compare_digest` sur des empreintes SHA-256 de longueur fixe.
+Les réponses 401 ne contiennent aucune valeur reçue. Les logs d’accès Uvicorn
+sont désactivés et sa configuration préserve les handlers stderr/fichier de la CLI.
+
+Ce token statique partagé ne fournit ni OAuth, ni comptes utilisateurs, ni scopes,
+ni expiration automatique. Le renouvellement nécessite un redémarrage. Cette
+exigence change le démarrage des clients HTTP existants : configurer le coffre
+et l’en-tête client avant de migrer. Pour les intégrations Python, `create_server`
+compose le serveur sans configurer le transport : utiliser
+`load_bearer_token(vault)` et `run_authenticated_http` pour lancer HTTP avec cette
+politique. Le démarrage direct du SDK reste sous la responsabilité de l’hôte.
+Les signatures des connecteurs et leur comportement en stdio restent compatibles.
+
+Bandit B105 signale les constantes `_TOKEN_KEY` et `_TOKEN_COMMAND` de
+`http_auth.py` : elles contiennent respectivement le nom public d’une clé de
+coffre et la commande de configuration, pas des valeurs secrètes. Ces deux
+faux positifs sont examinés et conservés sans suppression du diagnostic.
 
 ### Ordre de démarrage
 
