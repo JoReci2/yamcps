@@ -117,7 +117,19 @@ dans un terminal avant de lancer le client : voir la [configuration](#configurat
 
 ### HTTP (Streamable HTTP)
 
-Démarrer le serveur dans un terminal et le laisser ouvert.
+L’authentification Bearer est obligatoire pour HTTP, y compris sur loopback.
+Configurer d’abord un token long et aléatoire dans le coffre chiffré :
+
+```sh
+yamcps secrets set --connector yamcps-server --name bearer-token
+```
+
+La saisie est masquée. Utiliser un token ASCII sans espaces (lettres, chiffres,
+`-`, `.`, `_`, `~`, `+`, `/`, avec éventuellement des `=` à la fin).
+Le token n’est jamais un argument CLI ni un paramètre JSON. Le nom
+`yamcps-server` est réservé aux secrets du serveur, sans plugin à installer.
+
+Démarrer ensuite le serveur dans un terminal et le laisser ouvert.
 
 #### Windows (PowerShell)
 
@@ -133,10 +145,28 @@ Démarrer le serveur dans un terminal et le laisser ouvert.
 
 Dans le client MCP, choisir Streamable HTTP et renseigner
 `http://127.0.0.1:8000/mcp`. Adapter le port si nécessaire et arrêter le serveur
-avec `Ctrl+C`.
+avec `Ctrl+C`. Renseigner le token dans les paramètres Bearer du client
+ou dans l’en-tête `Authorization: Bearer <token>`. Sans token valide, les requêtes
+sont refusées (HTTP 401). Le serveur HTTP ne démarre pas sans token configuré.
+Stdio ne nécessite pas de token.
 
-HTTP reste local, sans authentification, avec les protections DNS rebinding du
-SDK. Le serveur ne propose pas de paramètre pour écouter sur une interface publique.
+Pour changer de token, relancer `secrets set`, redémarrer le serveur et mettre à
+jour les clients. Avec un coffre personnalisé, utiliser les mêmes options
+`--vault` et `--key-file` pour la configuration et le démarrage.
+
+HTTP écoute sur `127.0.0.1` par défaut. Pour choisir une autre adresse IPv4 ou IPv6 :
+
+```sh
+yamcps serve --transport http --ip 192.168.1.10 --port 8000
+```
+
+`0.0.0.0` écoute sur toutes les interfaces IPv4. Dans le client, utiliser l’adresse
+joignable du serveur, par exemple `http://192.168.1.10:8000/mcp` ou
+`http://[::1]:8000/mcp` en IPv6. Les noms DNS ne sont pas acceptés par `--ip`.
+
+Le token donne accès à tous les connecteurs chargés, sans distinction d’utilisateur
+ni expiration automatique. Pour un accès réseau, utiliser HTTPS via un reverse
+proxy ou un tunnel chiffré : le token ne chiffre pas les échanges.
 
 ## Configuration et commandes
 
@@ -343,6 +373,7 @@ yamcps serve --transport http --port 8000
 | `--log-rotation` | Taille de rotation en octets, entier positif (défaut : 1000000) |
 | `--log-path` | Fichier de log (défaut : `~/.config/yamcps/yamcps.log`) |
 | `--transport` | Choisir `stdio` (par défaut) ou `http` |
+| `--ip` | Adresse IPv4 ou IPv6 d’écoute HTTP (`127.0.0.1` par défaut), ignorée en stdio |
 | `--port` | Choisir le port HTTP (8000 par défaut) |
 | `--config-file` | Choisir le fichier JSON des paramètres non secrets |
 | `--vault` et `--key-file` | Choisir ensemble le coffre et sa clé |
@@ -396,7 +427,7 @@ modification des fichiers ou installation d’un plugin.
 - **Skill absent** : vérifier que son connecteur est sélectionné et que le client
   sait lire les ressources MCP ou l’extension Skills.
 
-HTTP est destiné à une utilisation locale ; ne pas l’exposer sur Internet.
+HTTP reste local par défaut ; toute écoute réseau via `--ip` nécessite un contrôle d’accès adapté.
 
 ## Dépôts des plugins
 

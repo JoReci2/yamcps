@@ -58,6 +58,8 @@ class LoggingTests(unittest.TestCase):
             patch("sys.argv", argv),
             patch("yamcps.cli.create_server", side_effect=compose),
             patch("yamcps.cli._select_vault"),
+            patch("yamcps.cli.load_bearer_token", return_value="test-token"),
+            patch("yamcps.cli.run_authenticated_http") as run_http,
             contextlib.redirect_stderr(stderr),
             contextlib.redirect_stdout(stdout),
         ):
@@ -65,10 +67,13 @@ class LoggingTests(unittest.TestCase):
         self.assertEqual(stdout.getvalue(), "")
         self.assertIn("INFO yamcps.connectors.external: connector event", stderr.getvalue())
         self.assertNotIn("third party payload", stderr.getvalue())
-        expected = {"transport": "stdio"}
         if transport == "http":
-            expected = {"transport": "streamable-http", "host": "127.0.0.1", "port": 8000}
-        server.run.assert_called_once_with(**expected)
+            host = options[options.index("--ip") + 1] if "--ip" in options else "127.0.0.1"
+            run_http.assert_called_once_with(server, host=host, port=8000, token="test-token")
+            server.run.assert_not_called()
+        else:
+            server.run.assert_called_once_with(transport="stdio")
+            run_http.assert_not_called()
         return stderr.getvalue()
 
     def test_debug_both_transports_and_reset(self):
@@ -79,6 +84,25 @@ class LoggingTests(unittest.TestCase):
             normal = self.run_cli(False, transport)
             self.assertNotIn("engine detail", normal)
             self.assertNotIn("connector detail", normal)
+
+    def test_http_listen_ip(self):
+        for address in ("192.0.2.1", "0.0.0.0", "::1", "::"):
+            with self.subTest(address=address):
+                self.run_cli(False, "http", options=("--ip", address))
+
+    def test_stdio_accepts_ip_without_changing_transport(self):
+        self.run_cli(False, options=("--ip", "192.0.2.1"))
+
+    def test_invalid_ip_rejected_before_loading_plugins(self):
+        for address in ("localhost", "256.1.1.1", "http://127.0.0.1", ""):
+            with (
+                self.subTest(address=address),
+                patch("yamcps.cli.create_server") as create,
+                self.assertRaises(SystemExit) as caught,
+            ):
+                self.run_cli(False, "http", options=("--ip", address))
+            self.assertEqual(caught.exception.code, 2)
+            create.assert_not_called()
 
     def test_default_file_and_rotation(self):
         self.run_cli(False)

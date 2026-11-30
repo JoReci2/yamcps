@@ -3,6 +3,7 @@
 import argparse
 import logging
 import sys
+from ipaddress import ip_address
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from yamcps.configs import (
 )
 from yamcps.connectors import ConnectorError, discover, load
 from yamcps.editor import EditorError, edit_configs, edit_secrets
+from yamcps.http_auth import load_bearer_token, run_authenticated_http
 from yamcps.onboarding import (
     configure_secrets,
     default_vault,
@@ -28,6 +30,13 @@ from yamcps.secrets import SecretError, SecretSpec
 from yamcps.server import create_server
 from yamcps.terminal import console, listing
 from yamcps.vault import Vault
+
+
+def _listen_ip(value: str) -> str:
+    try:
+        return str(ip_address(value))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("--ip must be a valid IPv4 or IPv6 address") from exc
 
 
 def _positive_bytes(value: str) -> int:
@@ -207,7 +216,13 @@ def main() -> None:
     download.add_argument("repo_id")
     download.add_argument("--revision", default="main")
     download.add_argument("--destination", type=Path)
-    serve = commands.add_parser("serve")
+    serve = commands.add_parser(
+        "serve",
+        epilog=(
+            "HTTP requires a Bearer token in the encrypted vault. Configure it with: "
+            "yamcps secrets set --connector yamcps-server --name bearer-token"
+        ),
+    )
     serve.add_argument(
         "--connector",
         action="append",
@@ -215,6 +230,12 @@ def main() -> None:
     )
     serve.add_argument("--transport", choices=["stdio", "http"], default="stdio")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument(
+        "--ip",
+        type=_listen_ip,
+        default="127.0.0.1",
+        help="HTTP listening IPv4 or IPv6 address (default: 127.0.0.1)",
+    )
     serve.add_argument(
         "--debug", action="store_true", help="Enable detailed engine and connector logs"
     )
@@ -247,9 +268,11 @@ def main() -> None:
             return
         if not 1 <= args.port <= 65535:
             parser.error("--port must be between 1 and 65535")
+        vault = _select_vault(args)
+        token = load_bearer_token(vault) if args.transport == "http" else ""
         server = create_server(
             args.connector,
-            vault=_select_vault(args),
+            vault=vault,
             interactive=sys.stdin.isatty(),
             config_store=ConfigStore(args.config_file),
         )
@@ -257,6 +280,6 @@ def main() -> None:
         if args.transport == "stdio":
             server.run(transport="stdio")
         else:
-            server.run(transport="streamable-http", host="127.0.0.1", port=args.port)
+            run_authenticated_http(server, host=args.ip, port=args.port, token=token)
     except (ConnectorError, SecretError, ConfigError, ModelDownloadError, EditorError) as exc:
         parser.exit(2, f"yamcps: {exc}\n")

@@ -9,9 +9,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx2
 from mcp import Client, StdioServerParameters
+from mcp.client.streamable_http import streamable_http_client
 
+from yamcps.onboarding import initialize_vault
 from yamcps.server import create_server
+from yamcps.vault import Vault
 
 
 class DemoRagTests(unittest.IsolatedAsyncioTestCase):
@@ -55,6 +59,9 @@ class DemoRagTests(unittest.IsolatedAsyncioTestCase):
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         with tempfile.TemporaryDirectory() as temporary:
+            vault = Vault(Path(temporary) / "vault", Path(temporary) / "key")
+            initialize_vault(vault)
+            vault.set("yamcps-server", "bearer-token", "rag-test-token")
             with (Path(temporary) / "server.log").open("wb") as output:
                 process = await asyncio.create_subprocess_exec(
                     sys.executable,
@@ -67,6 +74,12 @@ class DemoRagTests(unittest.IsolatedAsyncioTestCase):
                     "http",
                     "--port",
                     str(port),
+                    "--vault",
+                    str(vault.path),
+                    "--key-file",
+                    str(vault.key_file),
+                    "--log-path",
+                    str(Path(temporary) / "yamcps.log"),
                     env={**os.environ, "YAMCPS_RAG_DIR": temporary},
                     stdout=output,
                     stderr=output,
@@ -83,7 +96,14 @@ class DemoRagTests(unittest.IsolatedAsyncioTestCase):
                                 break
                             except OSError:
                                 await asyncio.sleep(0.05)
-                    await self._exercise(f"http://127.0.0.1:{port}/mcp")
+                    async with httpx2.AsyncClient(
+                        headers={"Authorization": "Bearer rag-test-token"}
+                    ) as http_client:
+                        await self._exercise(
+                            streamable_http_client(
+                                f"http://127.0.0.1:{port}/mcp", http_client=http_client
+                            )
+                        )
                 finally:
                     if process.returncode is None:
                         process.terminate()
