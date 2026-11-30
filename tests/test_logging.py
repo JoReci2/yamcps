@@ -4,7 +4,9 @@ import contextlib
 import io
 import logging
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from mcp import Client, StdioServerParameters
@@ -16,6 +18,11 @@ from yamcps.server import create_server
 
 class LoggingTests(unittest.TestCase):
     def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        home = patch("pathlib.Path.home", return_value=Path(self.directory.name))
+        home.start()
+        self.addCleanup(home.stop)
         self.root = logging.getLogger()
         self.handlers = self.root.handlers[:]
         self.level = self.root.level
@@ -30,7 +37,7 @@ class LoggingTests(unittest.TestCase):
         self.root.setLevel(self.level)
         logging.getLogger("yamcps").setLevel(self.engine_level)
 
-    def run_cli(self, verbose, transport="stdio"):
+    def run_cli(self, debug, transport="stdio", options=()):
         stderr, stdout = io.StringIO(), io.StringIO()
 
         server = Mock()
@@ -44,8 +51,9 @@ class LoggingTests(unittest.TestCase):
             return server
 
         argv = ["yamcps", "serve", "--transport", transport]
-        if verbose:
-            argv.append("--verbose")
+        argv.extend(options)
+        if debug:
+            argv.append("--debug")
         with (
             patch("sys.argv", argv),
             patch("yamcps.cli.create_server", side_effect=compose),
@@ -63,14 +71,78 @@ class LoggingTests(unittest.TestCase):
         server.run.assert_called_once_with(**expected)
         return stderr.getvalue()
 
-    def test_verbose_both_transports_and_reset(self):
+    def test_debug_both_transports_and_reset(self):
         for transport in ("stdio", "http"):
-            verbose = self.run_cli(True, transport)
-            self.assertIn("DEBUG yamcps.server: engine detail", verbose)
-            self.assertIn("DEBUG yamcps.connectors.external: connector detail", verbose)
+            debug = self.run_cli(True, transport)
+            self.assertIn("DEBUG yamcps.server: engine detail", debug)
+            self.assertIn("DEBUG yamcps.connectors.external: connector detail", debug)
             normal = self.run_cli(False, transport)
             self.assertNotIn("engine detail", normal)
             self.assertNotIn("connector detail", normal)
+
+    def test_default_file_and_rotation(self):
+        self.run_cli(False)
+        path = Path(self.directory.name) / ".config/yamcps/yamcps.log"
+        self.assertIn("connector event", path.read_text(encoding="utf-8"))
+        handler = self.root.handlers[1]
+        self.assertEqual(handler.maxBytes, 1_000_000)
+        self.assertEqual(handler.backupCount, 5)
+
+    def test_custom_path_level_and_rotation(self):
+        path = Path(self.directory.name) / "nested/custom.log"
+        self.run_cli(
+            False,
+            options=(
+                "--log-path",
+                str(path),
+                "--log-level",
+                "debug",
+                "--log-rotation",
+                "300",
+            ),
+        )
+        logger = logging.getLogger("yamcps.connectors.external")
+        for _ in range(20):
+            logger.debug("rotation event " * 4)
+        self.assertIn("DEBUG", path.read_text(encoding="utf-8"))
+        self.assertTrue(path.with_suffix(".log.1").exists())
+        self.assertTrue(path.with_suffix(".log.5").exists())
+        self.assertFalse(path.with_suffix(".log.6").exists())
+
+    def test_explicit_level_overrides_debug(self):
+        path = Path(self.directory.name) / "level.log"
+        server = Mock()
+        with (
+            patch(
+                "sys.argv",
+                ["yamcps", "--log-path", str(path), "--log-level", "ERROR", "serve", "--debug"],
+            ),
+            patch("yamcps.cli.create_server", return_value=server),
+            patch("yamcps.cli._select_vault"),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            main()
+        self.assertEqual(logging.getLogger("yamcps").level, logging.ERROR)
+        self.assertEqual(path.read_text(encoding="utf-8"), "")
+
+    def test_invalid_rotation_and_level(self):
+        for options in (("--log-rotation", "0"), ("--log-rotation", "bad"), ("--log-level", "bad")):
+            with self.subTest(options=options), self.assertRaises(SystemExit) as caught:
+                self.run_cli(False, options=options)
+            self.assertEqual(caught.exception.code, 2)
+
+    def test_unwritable_file_stops_before_server_creation(self):
+        path = Path(self.directory.name)
+        with (
+            patch("sys.argv", ["yamcps", "serve", "--log-path", str(path)]),
+            patch("yamcps.cli.create_server") as create,
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+            self.assertRaises(SystemExit) as caught,
+        ):
+            main()
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("cannot open log file", stderr.getvalue())
+        create.assert_not_called()
 
     def test_startup_logs_do_not_include_config_or_secret_values(self):
         with self.assertLogs("yamcps", level="DEBUG") as captured:
@@ -114,10 +186,22 @@ class ConnectorLoggingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("yamcps.connectors.demo:Handling demo_echo", output)
         self.assertNotIn("private-tool-marker", output)
 
-    async def test_verbose_stdio_preserves_protocol(self):
+    async def test_debug_stdio_preserves_protocol(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
         target = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "yamcps", "serve", "--connector", "demo", "--verbose"],
+            env={"PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
+            args=[
+                "-m",
+                "yamcps",
+                "serve",
+                "--connector",
+                "demo",
+                "--debug",
+                "--log-path",
+                str(Path(directory.name) / "stdio.log"),
+            ],
         )
         async with Client(target) as client:
             result = await client.call_tool("demo_echo", {"message": "stdio payload"})

@@ -1122,8 +1122,13 @@ Pour un client sans terminal, exécuter d’abord la commande `secrets set` dans
 
 ## Logs du moteur et des connecteurs
 
-La CLI configure un handler Python sur stderr (date, niveau, nom du logger).
-`yamcps serve --verbose` active DEBUG dans la hiérarchie `yamcps` ; les bibliothèques
+La CLI configure un handler Python sur stderr et un `RotatingFileHandler` UTF-8
+(date, niveau, nom du logger). Le fichier obligatoire est
+`~/.config/yamcps/yamcps.log`, avec rotation à 1000000 octets et cinq archives.
+`--log-path`, `--log-rotation` et `--log-level` sont disponibles avant la commande
+ou après `serve`. Un niveau explicite prévaut sur `--debug`. Une erreur
+d’ouverture interrompt la commande avant le chargement des plugins, sans traceback.
+`yamcps serve --debug` active DEBUG dans la hiérarchie `yamcps` ; les bibliothèques
 tierces conservent leur niveau habituel pour éviter leurs traces de payloads HTTP/MCP.
 Sans cette option, le niveau est INFO. L’API Python ne configure aucun handler :
 l’application hôte reste responsable du logging. Aucun hook de plugin supplémentaire
