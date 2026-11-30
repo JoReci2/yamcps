@@ -338,7 +338,10 @@ yamcps serve --transport http --port 8000
 | Option | Rôle |
 | --- | --- |
 | `--connector` | Sélectionner un connecteur ; option répétable |
-| `--verbose` | Activer les logs détaillés du moteur et des connecteurs |
+| `--debug` | Activer DEBUG, sauf si `--log-level` est explicite |
+| `--log-level` | Niveau du moteur et des connecteurs : DEBUG, INFO (défaut), WARNING, ERROR, CRITICAL |
+| `--log-rotation` | Taille de rotation en octets, entier positif (défaut : 1000000) |
+| `--log-path` | Fichier de log (défaut : `~/.config/yamcps/yamcps.log`) |
 | `--transport` | Choisir `stdio` (par défaut) ou `http` |
 | `--port` | Choisir le port HTTP (8000 par défaut) |
 | `--config-file` | Choisir le fichier JSON des paramètres non secrets |
@@ -351,15 +354,22 @@ fourni. Redémarrer le serveur après l’installation d’un connecteur.
 Pour diagnostiquer un problème :
 
 ```sh
-yamcps serve --connector my-api --verbose
-yamcps serve --transport http --verbose
+yamcps serve --connector my-api --debug
+yamcps serve --transport http --debug
 ```
 
 Les logs indiquent la date, le niveau et le composant. Les étapes de découverte,
 chargement, configuration et enregistrement apparaissent en mode détaillé. Les
 connecteurs utilisant le logger `yamcps.connectors.<identifiant>` partagent cette
-sortie, y compris pendant les appels aux outils. Sans `--verbose`, le niveau reste
-INFO. Les logs restent sur stderr ; dans un client stdio, ajouter `"--verbose"`
+sortie, y compris pendant les appels aux outils. Sans `--debug`, le niveau reste
+INFO. Les logs sont écrits sur stderr et dans le fichier obligatoire
+`~/.config/yamcps/yamcps.log` (UTF-8). Le dossier est créé automatiquement.
+La rotation conserve cinq archives (`.1` à `.5`) ; un fichier existant est complété.
+Un fichier impossible à ouvrir empêche le démarrage avec un diagnostic sur stderr.
+Les trois options `--log-*` peuvent aussi précéder la commande pour les commandes
+d’administration, par exemple `yamcps --log-path /tmp/yamcps.log connectors list`.
+Exemple : `yamcps serve --log-level DEBUG --log-rotation 2000000 --log-path /tmp/yamcps.log`.
+Dans un client stdio, ajouter `"--debug"`
 à la liste `args` et consulter ses journaux serveur.
 
 ## Consulter les skills

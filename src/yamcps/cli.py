@@ -3,6 +3,7 @@
 import argparse
 import logging
 import sys
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from yamcps.configs import (
@@ -27,6 +28,55 @@ from yamcps.secrets import SecretError, SecretSpec
 from yamcps.server import create_server
 from yamcps.terminal import console, listing
 from yamcps.vault import Vault
+
+
+def _positive_bytes(value: str) -> int:
+    try:
+        size = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("rotation must be a positive number of bytes") from exc
+    if size <= 0:
+        raise argparse.ArgumentTypeError("rotation must be a positive number of bytes")
+    return size
+
+
+def _log_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--log-level",
+        type=str.upper,
+        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+        default=argparse.SUPPRESS,
+        help="Engine and connector log level (default: INFO)",
+    )
+    parser.add_argument(
+        "--log-rotation",
+        type=_positive_bytes,
+        default=argparse.SUPPRESS,
+        help="Maximum log size in bytes (default: 1000000); keep five backups",
+    )
+    parser.add_argument(
+        "--log-path",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="Log file (default: ~/.config/yamcps/yamcps.log)",
+    )
+
+
+def _configure_logging(args: argparse.Namespace) -> None:
+    path = getattr(args, "log_path", Path.home() / ".config" / "yamcps" / "yamcps.log")
+    path = path.expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file_handler = RotatingFileHandler(
+        path, maxBytes=getattr(args, "log_rotation", 1_000_000), backupCount=5, encoding="utf-8"
+    )
+    logging.basicConfig(
+        level=logging.INFO,
+        handlers=[logging.StreamHandler(sys.stderr), file_handler],
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        force=True,
+    )
+    level = getattr(args, "log_level", "DEBUG" if getattr(args, "debug", False) else "INFO")
+    logging.getLogger("yamcps").setLevel(level)
 
 
 def _vault_options(parser: argparse.ArgumentParser) -> None:
@@ -126,6 +176,7 @@ def _manage_configs(args: argparse.Namespace) -> None:
 def main() -> None:
     """Parse CLI commands and start the server or manage an encrypted vault."""
     parser = argparse.ArgumentParser(prog="yamcps")
+    _log_options(parser)
     commands = parser.add_subparsers(dest="command", required=True)
     connectors = commands.add_parser("connectors").add_subparsers(dest="action", required=True)
     connectors.add_parser("list")
@@ -165,20 +216,16 @@ def main() -> None:
     serve.add_argument("--transport", choices=["stdio", "http"], default="stdio")
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument(
-        "--verbose", action="store_true", help="Enable detailed engine and connector logs"
+        "--debug", action="store_true", help="Enable detailed engine and connector logs"
     )
+    _log_options(serve)
     _vault_options(serve)
     serve.add_argument("--config-file", type=Path)
     args = parser.parse_args()
-    logging.basicConfig(
-        level=logging.INFO,
-        stream=sys.stderr,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        force=True,
-    )
-    logging.getLogger("yamcps").setLevel(
-        logging.DEBUG if getattr(args, "verbose", False) else logging.INFO
-    )
+    try:
+        _configure_logging(args)
+    except OSError:
+        parser.exit(2, "yamcps: cannot open log file; check --log-path and permissions\n")
     try:
         if args.command == "configs":
             _manage_configs(args)
