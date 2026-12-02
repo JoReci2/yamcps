@@ -33,6 +33,10 @@ tag-pattern = "^v(?P<version>.+)$"
 
 [tool.hatch.version.raw-options]
 git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "v[0-9]*"]
+# Between tags, keep the last tag's version and add the commit as a local label
+# (0.4.2.dev1+g<hash>). The default scheme cannot bump a development tag such as
+# v0.4.2dev1, which made every later commit unbuildable.
+version_scheme = "only-version"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/yamcps"]

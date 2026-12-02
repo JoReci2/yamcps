@@ -229,8 +229,12 @@ Les tests construisent le wheel et le sdist de chacun des huit formats, puis
 reconstruisent le wheel depuis chaque sdist sans Git.
 
 Les builds depuis Git nécessitent les tags et l’historique complet (éviter les clones superficiels).
-Entre deux tags ou avec des modifications locales, `hatch-vcs` calcule une version de développement ;
-la vérification de release refuse de la publier si elle diffère du tag après normalisation PEP 440.
+Entre deux tags ou avec des modifications locales, `hatch-vcs` (schéma `only-version`) reprend la
+version du dernier tag et y ajoute un label local, par exemple `0.4.2.dev1+g1a2b3c4` ou
+`0.4.2.dev1+g1a2b3c4.d20261202`. Le schéma par défaut est écarté car il ne sait pas incrémenter un
+tag de développement comme `v0.4.2dev1`, ce qui rendait tout commit suivant impossible à construire.
+La vérification de release refuse de publier une version qui diffère du tag après normalisation
+PEP 440 ou qui porte un label local.
 Le sdist contient les métadonnées nécessaires pour reconstruire le wheel sans Git. Une copie des
 sources sans `.git` ni métadonnées de sdist ne permet pas de déterminer la version.
 Le serveur annonce la version des métadonnées du package installé ; réinstaller le package après
