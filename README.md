@@ -14,7 +14,7 @@ flowchart LR
     end
     services["Services et API"]
     documents["Documents et données"]
-    assistant <-->|stdio ou HTTP local| server
+    assistant <-->|stdio ou HTTP| server
     connectors <--> services
     connectors <--> documents
 ```
@@ -39,7 +39,10 @@ ressources et prompts à votre assistant via une interface MCP commune.
 - Skills et fichiers associés accessibles via MCP.
 - Configuration locale en JSON et coffre chiffré avec saisie interactive des secrets.
 - RAG facultatif : indexation et recherche lexicale ou sémantique locale.
-- Transports stdio et Streamable HTTP local.
+- Transports stdio et Streamable HTTP : loopback par défaut, authentification Bearer obligatoire,
+  contrôle de l’en-tête `Origin` et écoute sur toutes les interfaces seulement avec `--allow-remote`.
+- Diagnostic de l’installation (`yamcps doctor`), génération de la configuration des clients MCP
+  (`yamcps client-config`) et rotation du token HTTP (`yamcps secrets rotate-token`).
 
 ## Quickstart
 
@@ -352,6 +355,24 @@ placer de secrets dans Git ou dans les dossiers de skills accessibles au client.
 Le chiffrement au repos ne protège pas contre un processus ayant accès au coffre
 et à sa clé. Yamcps n’est pas un produit qualifié ou certifié ANSSI.
 
+#### Secrets selon les fonctionnalités activées
+
+À partir de yamcps 0.4.0, un connecteur peut demander seulement les secrets
+nécessaires à sa configuration. Renseigner d'abord sa sélection de fonctionnalités :
+
+```sh
+yamcps configs set --connector arr --name enabled-services --value sonarr,seerr --config-file /chemin/config.json
+yamcps secrets set --connector arr --config-file /chemin/config.json
+yamcps serve --connector arr --config-file /chemin/config.json
+```
+
+Ces paramètres dépendent du plugin ; le moteur ne définit aucun service ARR.
+Sans sélection obligatoire, un démarrage sans terminal échoue avant de demander
+un secret. `secrets set --name` refuse les secrets inactifs. Les secrets des
+fonctionnalités désactivées restent conservés et sont réutilisés à leur réactivation.
+Redémarrer après toute modification. Le [contrat développeur](CONTRIBUTING.md#secrets-conditionnels-à-partir-de-yamcps-040)
+décrit le hook et son ordre d'appel.
+
 #### Éditeur intégré : `secrets edit`
 
 Ouvrir le coffre dans un éditeur JSON plein écran :
@@ -582,21 +603,3 @@ HTTP reste local par défaut ; toute écoute réseau via `--ip` nécessite un co
 Le [guide de contribution](CONTRIBUTING.md) regroupe les informations destinées
 aux développeurs : architecture, API, contrats des connecteurs et validations.
 
-
-### Secrets selon les fonctionnalités activées
-
-À partir de yamcps 0.4.0, un connecteur peut demander seulement les secrets
-nécessaires à sa configuration. Renseigner d'abord sa sélection de fonctionnalités :
-
-```sh
-yamcps configs set --connector arr --name enabled-services --value sonarr,seerr --config-file /chemin/config.json
-yamcps secrets set --connector arr --config-file /chemin/config.json
-yamcps serve --connector arr --config-file /chemin/config.json
-```
-
-Ces paramètres dépendent du plugin ; le moteur ne définit aucun service ARR.
-Sans sélection obligatoire, un démarrage sans terminal échoue avant de demander
-un secret. `secrets set --name` refuse les secrets inactifs. Les secrets des
-fonctionnalités désactivées restent conservés et sont réutilisés à leur réactivation.
-Redémarrer après toute modification. Le [contrat développeur](CONTRIBUTING.md#secrets-conditionnels-à-partir-de-yamcps-040)
-décrit le hook et son ordre d'appel. Cette évolution cible la prochaine version 0.4.0.

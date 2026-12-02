@@ -22,6 +22,8 @@ yamcps, consulter le [README](README.md).
 - [Distribution et compatibilité](#distribution-et-compatibilité)
 - [RAG](#recherche-documentaire-et-rag-local)
 - [Démonstration des secrets](#essayer-le-plugin-de-démonstration-des-secrets)
+- [Logs](#logs-du-moteur-et-des-connecteurs)
+- [Présentation CLI](#présentation-cli-et-édition-interactive)
 
 ## Préparer son environnement
 
@@ -128,10 +130,13 @@ radon cc src plugins/*/src .github/workflows -s -a
 bandit -r src plugins/*/src .github/workflows
 coverage run --source=yamcps,yamcps_demo,yamcps_demo_secrets,yamcps_demo_rag -m pytest -q
 coverage report --show-missing --fail-under=81
+python -m unittest discover -s tests -p 'test_*.py'
 python -m build
 python -m build plugins/yamcps-demo --outdir plugins/yamcps-demo/dist
 python -m build plugins/yamcps-demo-secrets --outdir plugins/yamcps-demo-secrets/dist
 python -m build plugins/yamcps-demo-rag --outdir plugins/yamcps-demo-rag/dist
+python -m pip install twine
+python -m twine check --strict dist/* plugins/*/dist/*
 ```
 
 Radon sert à repérer la complexité : privilégier des fonctions simples et expliquer dans la PR toute
@@ -254,8 +259,9 @@ aucune release ni publication sans instruction explicite.
 ## Objectifs et limites
 
 Fournir un serveur MCP extensible avec un contrat de connecteur minimal et une distribution Python
-standard. Le cœur `yamcps` et les plugins `yamcps-<nom>` sont des packages indépendants. La V1
-utilise stdio ou HTTP local, sans rechargement à chaud ni installation de skills chez le client.
+standard. Le cœur `yamcps` et les plugins `yamcps-<nom>` sont des packages indépendants. Le serveur
+utilise stdio ou HTTP (loopback par défaut, toutes les interfaces seulement avec `--allow-remote`),
+sans rechargement à chaud ni installation de skills chez le client.
 
 ### Vue des composants
 
@@ -487,14 +493,16 @@ Dans le `pyproject.toml` du plugin :
 name = "yamcps-github"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["yamcps>=0.3,<0.4"]
+dependencies = ["yamcps>=0.5,<0.6"]
 
 [project.entry-points."yamcps.connectors"]
 github = "yamcps_github:GitHubConnector"
 ```
 
-Cet exemple minimal cible yamcps 0.3. Pour utiliser les secrets conditionnels, déclarer la version
-minimale indiquée dans leur contrat.
+Cet exemple minimal cible yamcps 0.5. Le contrat des connecteurs est stable depuis 0.3 ; fixer la
+borne basse sur la plus ancienne version testée (`>=0.4.0` pour les secrets conditionnels) et la
+borne haute sur la prochaine version mineure, à relever après chaque nouvelle version mineure de
+yamcps : une borne `<0.5` empêche d’installer le plugin avec yamcps 0.5.
 
 La cible est une factory sans argument ; la classe ci-dessus convient directement. L’entry point
 doit porter le même nom que `id`. Préfixer outils et prompts par `github_` et choisir des URI
@@ -783,9 +791,8 @@ réactivation réutilise les secrets existants au démarrage. L’assistant expl
 les conserver ou de les remplacer.
 
 Redémarrer après modification : aucun changement dynamique à chaud. Un plugin utilisant ce hook doit
-déclarer `yamcps>=0.4.0,<0.5` ; ce contrat n’est pas disponible dans yamcps 0.3.0. La version 0.4.0
-est la version cible de cette évolution et doit être publiée séparément avant installation depuis
-PyPI.
+déclarer au minimum `yamcps>=0.4.0` (par exemple `yamcps>=0.4.0,<0.6`) ; ce contrat n’est pas
+disponible dans yamcps 0.3.0.
 
 ### Sources de secrets dans l’API Python
 
