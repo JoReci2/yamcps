@@ -13,6 +13,7 @@ yamcps, consulter le [README](README.md).
 - [Objectifs et limites](#objectifs-et-limites)
 - [Organisation et démarrage](#organisation-et-démarrage)
 - [Contrat des connecteurs](#écrire-un-connecteur)
+- [Tester un connecteur](#tester-un-connecteur-yamcpstesting)
 - [Configuration non secrète](#configurations-non-secrètes-des-plugins)
 - [Secrets](#authentification-des-api)
   - [Secrets conditionnels](#secrets-conditionnels-à-partir-de-yamcps-040)
@@ -320,6 +321,9 @@ flowchart TB
 - `src/yamcps/vault.py` : stockage chiffré des secrets.
 - `src/yamcps/registry.py` : refus des enregistrements en double.
 - `src/yamcps/skills.py` : indexation des fichiers et extension MCP Skills.
+- `src/yamcps/testing` : kit de test public pour les auteurs de plugins (voir
+  [Tester un connecteur](#tester-un-connecteur-yamcpstesting)). Jamais importé par le serveur.
+  Couvert par `tests/test_testing_kit.py` et `tests/test_demo_contracts.py`.
 - `plugins/yamcps-demo` : distribution autonome servant d’exemple.
 - `plugins/yamcps-demo-secrets` : exemple avec trois secrets déclarés, helpers Bearer/Basic
   et outil de statut local ne révélant aucun identifiant.
@@ -521,6 +525,57 @@ installés sont du code Python de confiance exécuté dans le processus.
 
 Le package autonome [yamcps-demo](plugins/yamcps-demo) est un exemple complet avec Hatchling, entry
 point et fichiers de skills inclus dans le wheel.
+
+## Tester un connecteur (`yamcps.testing`)
+
+À partir de yamcps 0.5.0, le module `yamcps.testing` fournit les fixtures et vérifications
+d’intégration que chaque dépôt de plugin réécrivait. Il ne dépend que de yamcps et du SDK MCP :
+aucun extra n’est nécessaire. Ses assertions lèvent `AssertionError` et fonctionnent aussi bien
+avec pytest qu’avec `unittest.TestCase` ou `unittest.IsolatedAsyncioTestCase`. Le plugin doit
+être installé (par exemple `pip install -e .`) pour que son entry point soit découvert. Un plugin
+qui l’utilise dans ses tests déclare `yamcps>=0.5` dans ses dépendances de développement.
+
+| API | Rôle |
+| --- | --- |
+| `assert_plugin_contract(id, secrets=, configs=, rag_dir=)` | Lance toutes les vérifications ci-dessous (asynchrone) |
+| `assert_entry_point(id)` | Entry point présent, factory sans argument, `id` identique, hooks synchrones et appariés |
+| `assert_no_network_on_import(id)` | Import et factory exécutés dans un interpréteur neuf où sockets et DNS sont bloqués |
+| `assert_skills(connector)` | Indexation des skills comme au démarrage : frontmatter, nom préfixé, refus des symlinks |
+| `assert_prefixed_names(server, id)` | Outils et prompts préfixés par `<id>_` (`demo-secrets` → `demo_secrets_`) |
+| `create_test_server(ids, secrets=, configs=, vault=, rag_dir=)` | Serveur en mémoire, non interactif, sans lire l’environnement, `~/.config` ni le coffre réel |
+| `connect(server)` | Client MCP en mémoire (`tool_names()`, `prompt_names()`, `call_tool()`, `read_text()`, `list_skills()`, `get_skill()`, SDK via `.mcp`) |
+| `create_fake_vault(dossier, secrets)` | Vrai coffre chiffré avec une clé aléatoire, dans un dossier temporaire |
+| `connector_secrets(id, valeurs)`, `connector_configs(id, valeurs)` | Vues injectées dans `configure()` et `configure_configs()`, pour les tests unitaires des hooks |
+| `secret_values(...)`, `config_values(...)` | Mappings normalisés `YAMCPS_<ID>_<NOM>` |
+
+Les secrets et configurations sont groupés par connecteur puis par nom de champ, par exemple
+`{"github": {"api-token": "faux-token"}}` ; `assert_plugin_contract` prend directement les champs du
+connecteur testé. Exemple dans `tests/test_contract.py` d’un plugin :
+
+```python
+import tempfile
+import unittest
+from pathlib import Path
+
+from yamcps.testing import assert_plugin_contract, connect, create_test_server
+
+
+class GitHubContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_contract(self) -> None:
+        await assert_plugin_contract("github", secrets={"api-token": "faux-token"})
+
+    async def test_status(self) -> None:
+        server = create_test_server("github", secrets={"github": {"api-token": "faux-token"}})
+        async with connect(server) as client:
+            self.assertEqual(await client.call_tool("github_status"), {"result": "ready"})
+```
+
+Avec pytest, les mêmes appels s’écrivent dans des fonctions `async def` (pytest-asyncio). Pour un
+plugin RAG, passer un dossier temporaire dans `rag_dir` : la base n’y est créée qu’au premier
+appel d’outil. Les valeurs factices ne doivent jamais être de vrais identifiants. La vérification
+réseau lance un sous-processus avec l’interpréteur courant ; `check_import=False` la désactive
+lorsqu’un test l’exécute déjà séparément. `tests/test_demo_contracts.py` applique ce kit aux trois
+plugins de démonstration.
 
 ## Configurations non secrètes des plugins
 
