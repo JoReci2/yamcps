@@ -2,11 +2,25 @@
 
 import argparse
 import logging
+import os
+import shlex
 import sys
 from ipaddress import ip_address
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from yamcps.client_config import (
+    FORMATS,
+    TOKEN_INPUT_ID,
+    TOKEN_PLACEHOLDER,
+    ClientConfigError,
+    http_config,
+    http_url,
+    render,
+    serve_arguments,
+    server_command,
+    stdio_config,
+)
 from yamcps.configs import (
     ConfigError,
     ConfigStore,
@@ -97,6 +111,52 @@ def _select_vault(args: argparse.Namespace) -> Vault:
     if bool(args.vault) != bool(args.key_file):
         raise SecretError("--vault and --key-file must be supplied together")
     return Vault(args.vault, args.key_file) if args.vault else default_vault()
+
+
+def _absolute(path: Path) -> str:
+    return str(path.expanduser().absolute())
+
+
+def _command_line(words: list[str], *, windows: bool) -> str:
+    if not windows:
+        return shlex.join(words)
+    return " ".join(f'"{word}"' if not word or " " in word else word for word in words)
+
+
+def _client_config(args: argparse.Namespace) -> None:
+    if bool(args.vault) != bool(args.key_file):
+        raise SecretError("--vault and --key-file must be supplied together")
+    windows = os.name == "nt"
+    command, prefix = server_command(sys.executable, windows=windows, exists=os.path.isfile)
+    vault = (_absolute(args.vault), _absolute(args.key_file)) if args.vault else None
+    serve = serve_arguments(
+        connectors=args.connector or (),
+        config_file=_absolute(args.config_file) if args.config_file else None,
+        vault=vault,
+        transport=args.transport,
+        ip=args.ip,
+        port=args.port,
+    )
+    if args.transport == "stdio":
+        print(render(stdio_config(args.format, args.name, command, prefix + serve)))
+        return
+    print(render(http_config(args.format, args.name, http_url(args.ip, args.port))))
+    location = vault[0] if vault else str(default_vault().path)
+    vault_args = ["--vault", vault[0], "--key-file", vault[1]] if vault else []
+    secret = [*prefix, "secrets", "set", "--connector", "yamcps-server", "--name", "bearer-token"]
+    usage = (
+        f"VS Code prompts for it through the {TOKEN_INPUT_ID!r} input."
+        if args.format == "vscode"
+        else f"Replace {TOKEN_PLACEHOLDER} in the Authorization header with it."
+    )
+    print(
+        "Start the server in a terminal and keep it open:\n"
+        f"  {_command_line([command, *prefix, *serve], windows=windows)}\n"
+        f"The Bearer token is stored encrypted in {location} and is never printed. "
+        "Configure it with:\n"
+        f"  {_command_line([command, *secret, *vault_args], windows=windows)}\n{usage}",
+        file=sys.stderr,
+    )
 
 
 def _manage_secrets(args: argparse.Namespace) -> None:
@@ -216,6 +276,31 @@ def main() -> None:
     download.add_argument("repo_id")
     download.add_argument("--revision", default="main")
     download.add_argument("--destination", type=Path)
+    client = commands.add_parser(
+        "client-config",
+        help="Print the MCP client configuration for this installation",
+        description=(
+            "Print a ready-to-paste MCP client configuration on stdout, using the absolute "
+            "path of this installation. The HTTP Bearer token is never printed."
+        ),
+    )
+    client.add_argument("--transport", choices=["stdio", "http"], default="stdio")
+    client.add_argument(
+        "--format",
+        choices=FORMATS,
+        default="mcpServers",
+        help="mcpServers (Claude Desktop, Cursor, ...) or vscode (.vscode/mcp.json)",
+    )
+    client.add_argument(
+        "--connector",
+        action="append",
+        help="Load only this connector (repeatable); defaults to all installed plugins",
+    )
+    client.add_argument("--name", default="yamcps", help="Server name in the client")
+    client.add_argument("--ip", default="127.0.0.1", help="HTTP address clients reach")
+    client.add_argument("--port", type=int, default=8000, help="HTTP port")
+    client.add_argument("--config-file", type=Path)
+    _vault_options(client)
     serve = commands.add_parser(
         "serve",
         epilog=(
@@ -256,6 +341,9 @@ def main() -> None:
                 download_model(args.repo_id, revision=args.revision, destination=args.destination)
             )
             return
+        if args.command == "client-config":
+            _client_config(args)
+            return
         if args.command == "connectors":
             listing(
                 ["Connector", "Entry point"],
@@ -281,5 +369,12 @@ def main() -> None:
             server.run(transport="stdio")
         else:
             run_authenticated_http(server, host=args.ip, port=args.port, token=token)
-    except (ConnectorError, SecretError, ConfigError, ModelDownloadError, EditorError) as exc:
+    except (
+        ConnectorError,
+        SecretError,
+        ConfigError,
+        ModelDownloadError,
+        EditorError,
+        ClientConfigError,
+    ) as exc:
         parser.exit(2, f"yamcps: {exc}\n")

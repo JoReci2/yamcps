@@ -76,40 +76,43 @@ yamcps configs set --connector <identifiant>
 ```
 
 Remplacer `<identifiant>` par le nom affiché pour le connecteur installé.
-Configurer ensuite le client avec l’un des transports ci-dessous.
+Générer ensuite la configuration du client MCP, avec le chemin absolu de cet
+environnement déjà renseigné :
+
+```sh
+yamcps client-config                   # Claude Desktop, Cursor… (mcpServers)
+yamcps client-config --format vscode   # VS Code (.vscode/mcp.json)
+```
+
+Coller le JSON affiché dans le fichier de configuration du client, puis redémarrer
+le client. Pour HTTP et les autres options, voir ci-dessous.
 
 ## Connecter un client MCP
 
 ### Stdio
 
-Le client MCP lance lui-même le serveur. Pour un client acceptant `mcpServers`,
-utiliser l’une des configurations suivantes avec un chemin absolu.
-
-#### Windows
-
-```json
-{
-  "mcpServers": {
-    "yamcps": {
-      "command": "C:\\chemin\\vers\\.venv\\Scripts\\yamcps.exe",
-      "args": ["serve"]
-    }
-  }
-}
-```
-
-#### Unix
+Le client MCP lance lui-même le serveur. `yamcps client-config` affiche une
+configuration prête à coller, avec le chemin absolu de l’exécutable `yamcps`
+de l’environnement courant (ou, à défaut, de son Python suivi de `-m yamcps`).
+Sous Windows, les barres obliques inverses sont déjà échappées pour JSON.
+Exemple de sortie sous Unix :
 
 ```json
 {
   "mcpServers": {
     "yamcps": {
       "command": "/chemin/absolu/vers/.venv/bin/yamcps",
-      "args": ["serve"]
+      "args": [
+        "serve"
+      ]
     }
   }
 }
 ```
+
+Les options `--connector`, `--config-file`, `--vault` et `--key-file` sont
+reportées dans `args`, avec des chemins absolus. Utiliser `--format vscode` pour
+le format `servers` de VS Code et `--name` pour changer le nom du serveur.
 
 Stdio est le transport par défaut. Les logs sont envoyés sur stderr ; stdout
 est réservé au protocole MCP. Configurer les secrets et paramètres obligatoires
@@ -128,6 +131,19 @@ La saisie est masquée. Utiliser un token ASCII sans espaces (lettres, chiffres,
 `-`, `.`, `_`, `~`, `+`, `/`, avec éventuellement des `=` à la fin).
 Le token n’est jamais un argument CLI ni un paramètre JSON. Le nom
 `yamcps-server` est réservé aux secrets du serveur, sans plugin à installer.
+
+Générer la configuration du client et la commande de démarrage du serveur :
+
+```sh
+yamcps client-config --transport http --port 8000
+yamcps client-config --transport http --format vscode
+```
+
+Le JSON est affiché sur stdout ; la commande de démarrage, l’emplacement du coffre
+et la marche à suivre pour le token sur stderr. Le token n’est jamais lu ni affiché :
+au format `mcpServers`, remplacer `<token>` dans l’en-tête `Authorization` ; au
+format `vscode`, VS Code le demande dans une saisie masquée. `--ip` doit être
+l’adresse que le client joint (`0.0.0.0` et `::` sont refusés).
 
 Démarrer ensuite le serveur dans un terminal et le laisser ouvert.
 
@@ -180,6 +196,27 @@ la saisie. La configuration affiche aussi le défaut déclaré et la valeur actu
 pour désactiver les couleurs. Les sorties redirigées ne contiennent pas de codes
 couleur : `connectors list` conserve ses lignes nom/entry point séparées par une
 tabulation et `secrets list` conserve un nom par ligne.
+
+### `client-config`
+
+```sh
+yamcps client-config
+yamcps client-config --format vscode --connector my-api
+yamcps client-config --transport http --ip 127.0.0.1 --port 8000
+```
+
+| Option | Rôle |
+| --- | --- |
+| `--transport` | `stdio` (par défaut) ou `http` |
+| `--format` | `mcpServers` (par défaut : Claude Desktop, Cursor…) ou `vscode` |
+| `--name` | Nom du serveur dans le client (`yamcps` par défaut) |
+| `--connector` | Connecteur à charger, reporté dans la commande ; option répétable |
+| `--ip` et `--port` | Adresse et port HTTP joints par le client (`127.0.0.1:8000` par défaut) |
+| `--config-file` | Fichier JSON des paramètres, reporté en chemin absolu |
+| `--vault` et `--key-file` | Coffre et clé, reportés ensemble en chemins absolus |
+
+La commande ne lit ni le coffre ni la configuration et ne démarre pas le serveur.
+Relancer `client-config` après avoir déplacé ou recréé l’environnement virtuel.
 
 ### `connectors`
 
