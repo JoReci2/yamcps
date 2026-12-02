@@ -7,6 +7,7 @@ yamcps, consulter le [README](README.md).
 - [Conventions](#style-et-conventions)
 - [Tests et couverture](#tests-et-couverture)
 - [Vérifications](#vérifications-avant-une-pull-request)
+- [Intégration continue](#intégration-continue)
 - [Contribution](#proposer-une-modification)
 - [Publication](#publication-du-package)
 - [Objectifs et limites](#objectifs-et-limites)
@@ -37,8 +38,9 @@ python -m pip install -e '.[rag]'
 
 Les dépendances de développement actuelles incluent Ruff, mypy, pytest et les outils de
 construction. Radon, Bandit et Coverage doivent pour l’instant être installés séparément. Les
-vérifications de développement sont exécutées en local. Le workflow de publication décrit ci-dessous
-publie uniquement la distribution de base.
+vérifications de développement s’exécutent en local et sont rejouées par l’intégration continue sur
+chaque pull request (voir [Intégration continue](#intégration-continue)). Le workflow de publication
+décrit ci-dessous publie uniquement la distribution de base.
 
 ## Style et conventions
 
@@ -137,6 +139,22 @@ complexité élevée ajoutée. Aucun seuil bloquant Radon n’est configuré act
 résultats Bandit ; corriger les problèmes ou documenter précisément les exceptions justifiées.
 Signaler les vérifications non exécutées au lieu de les déclarer réussies.
 
+### Intégration continue
+
+Le workflow `.github/workflows/ci.yaml` s’exécute sur chaque pull request vers `main`, sur chaque
+push sur `main` et à la demande. Il reprend les commandes ci-dessus :
+
+- job `checks`, sur Python 3.12 et 3.13 : Ruff (format et lint), mypy strict, Radon, Bandit,
+  pytest sous Coverage avec `--fail-under=81`, puis `python -m unittest discover` ;
+- job `build` : construction du package de base et des trois plugins de démonstration, puis
+  `twine check --strict`.
+
+Radon est informatif, faute de seuil bloquant. Bandit affiche son rapport complet puis échoue sur
+toute alerte de sévérité moyenne ou plus ; les alertes de faible sévérité restent visibles dans le
+journal et doivent être examinées et documentées comme indiqué ci-dessus. Ce workflow ne dispose
+que du droit `contents: read` et ne publie rien. Toute nouvelle commande de validation ajoutée à
+cette section doit aussi l’être au workflow.
+
 ## Proposer une modification
 
 1. Créer une branche dédiée et garder la modification centrée sur un objectif.
@@ -219,7 +237,7 @@ Le serveur annonce la version des métadonnées du package installé ; réinstal
 un changement de tag, y compris en mode éditable.
 Référence : [hatch-vcs](https://github.com/ofek/hatch-vcs).
 
-Le workflow s’exécute uniquement sur une release publiée, jamais sur une PR ou un simple push. Il
+Le workflow de publication s’exécute uniquement sur une release publiée, jamais sur une PR ou un simple push. Il
 vérifie l’appartenance du commit à l’historique de `main`, construit uniquement le projet racine,
 puis exige exactement un wheel et un sdist dont les métadonnées déclarent `yamcps` et la version du
 tag. Il transmet uniquement ces deux archives au job de publication. Les plugins ne sont ni

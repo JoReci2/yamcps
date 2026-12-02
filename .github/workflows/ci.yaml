@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # hatch-vcs and the build-version tests need the tags and full history.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            plugins/*/pyproject.toml
+      - name: Install yamcps, demo plugins and validation tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]' \
+            -e plugins/yamcps-demo \
+            -e plugins/yamcps-demo-secrets \
+            -e plugins/yamcps-demo-rag
+          python -m pip install radon bandit coverage
+      - name: Ruff format
+        run: ruff format --check src plugins .github/workflows tests
+      - name: Ruff lint
+        run: ruff check src plugins .github/workflows tests
+      - name: Mypy (strict)
+        run: mypy src plugins/*/src .github/workflows
+      - name: Radon complexity (informational)
+        run: radon cc src plugins/*/src .github/workflows -s -a
+      - name: Bandit full report (informational)
+        run: bandit -r src plugins/*/src .github/workflows --exit-zero
+      # Low-severity findings are reviewed by hand and documented in CONTRIBUTING.md.
+      - name: Bandit (fail on medium severity or higher)
+        run: bandit -r src plugins/*/src .github/workflows --severity-level medium
+      - name: Tests with coverage (pytest)
+        run: |
+          coverage run --source=yamcps,yamcps_demo,yamcps_demo_secrets,yamcps_demo_rag -m pytest -q
+          coverage report --show-missing --fail-under=81
+      # Kept during the pytest -> unittest migration; it does not collect pytest functions.
+      - name: Tests (unittest runner)
+        run: python -m unittest discover -s tests -p 'test_*.py'
+
+  build:
+    name: Build distributions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: python -m pip install build twine
+      - name: Build base package
+        run: python -m build --outdir dist/base .
+      - name: Build demo plugins
+        run: |
+          for plugin in yamcps-demo yamcps-demo-secrets yamcps-demo-rag; do
+            python -m build "plugins/$plugin" --outdir "dist/$plugin"
+          done
+      - name: Check package metadata
+        run: python -m twine check --strict dist/*/*
