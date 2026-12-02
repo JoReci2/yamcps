@@ -30,7 +30,7 @@ from yamcps.configs import (
     configure_configs,
     prepare_configs,
 )
-from yamcps.connectors import ConnectorError, discover, load
+from yamcps.connectors import ConnectorError, discover, entry_point_api_version, load
 from yamcps.doctor import diagnose, exit_code
 from yamcps.editor import EditorError, edit_configs, edit_secrets
 from yamcps.http_auth import (
@@ -282,17 +282,15 @@ def _search_plugins(args: argparse.Namespace) -> None:
     installed = {normalize(dist.metadata["Name"] or "") for dist in distributions()}
     current = package_version()
     listing(
-        ["Package", "Version", "yamcps", "API", "Status", "Description", "Index", "Install"],
+        ["Package", "Version", "yamcps", "Status", "Description", "Index"],
         [
             [
                 plugin.package,
                 plugin.version or "-",
                 "-" if plugin.yamcps is None else plugin.yamcps or "any",
-                "-" if plugin.api_version is None else str(plugin.api_version),
                 plugin.status(current, installed),
                 plugin.summary,
                 plugin.index,
-                plugin.install_command(),
             ]
             for plugin in found
         ],
@@ -316,6 +314,10 @@ def _install_plugins(args: argparse.Namespace) -> None:
     output.print("Restart the server to load new plugins.")
 
 
+def _api_text(api_version: int | None) -> str:
+    return "-" if api_version is None else str(api_version)
+
+
 def _connectors(args: argparse.Namespace) -> None:
     if args.action == "search":
         _search_plugins(args)
@@ -328,8 +330,11 @@ def _connectors(args: argparse.Namespace) -> None:
         )
     else:
         listing(
-            ["Connector", "Entry point"],
-            [[name, entry.value] for name, entry in sorted(discover().items())],
+            ["Connector", "Entry point", "API"],
+            [
+                [name, entry.value, _api_text(entry_point_api_version(entry))]
+                for name, entry in sorted(discover().items())
+            ],
             plain_headers=False,
         )
 

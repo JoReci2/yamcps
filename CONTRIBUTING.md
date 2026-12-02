@@ -995,8 +995,7 @@ plugin. `src/yamcps/plugin_search.py` :
 Un projet présent sur plusieurs index est décrit depuis le premier, dans l’ordre de pip. Les
 identifiants d’un index (`https://user:token@hôte/simple`, ou `~/.netrc`) ne sont envoyés qu’à
 l’hôte de cet index et ne sont jamais affichés ; `cert` remplace le magasin de certificats pour
-les dépôts internes. Les index doivent être en https. La commande d’installation affichée est
-toujours `pip install yamcps-<nom>` : pip résout le paquet depuis les mêmes index.
+les dépôts internes. Les index doivent être en https.
 
 `yamcps connectors install` et `uninstall` (`src/yamcps/plugin_manager.py`) appellent
 `python -m pip` avec l’interpréteur courant, donc avec la même configuration. Seuls des noms de
@@ -1012,8 +1011,8 @@ Pour qu’un plugin soit trouvé avec toutes ses informations :
   ce que font PyPI, devpi, Artifactory, Nexus et GitLab récents) ;
 - déclarer `yamcps` dans `dependencies`, avec sa plage de versions ;
 - ajouter le mot-clé `yamcps-api-<n>` (par exemple `keywords = ["yamcps", "yamcps-api-1"]`) :
-  c’est la seule façon d’afficher la version du contrat sans installer le plugin. Il doit
-  correspondre à l’attribut `api_version` de la classe ; `yamcps new-plugin` génère les deux.
+  `connectors list` l’affiche sans importer le plugin et `search` s’en sert pour signaler un
+  contrat non pris en charge (`API <n> unsupported`) avant installation. Il doit correspondre à l’attribut `api_version` de la classe ; `yamcps new-plugin` génère les deux.
 
 Le statut affiché vaut `installed`, `compatible`, `yamcps mismatch` (version de yamcps hors de
 la plage du plugin), `API <n> unsupported` ou `unknown` (métadonnées absentes, plage non

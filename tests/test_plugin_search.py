@@ -271,7 +271,6 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(arr.repository, "https://git.example/yamcps-arr")
         self.assertEqual(arr.index, "pypi.org")
         self.assertEqual(arr.connector_id, "arr")
-        self.assertEqual(arr.install_command(), "pip install yamcps-arr")
         self.assertEqual(bare, PublishedPlugin("yamcps-bare", "pypi.org"))
         self.assertEqual(opener.requests[0].get_header("Accept").split(",")[0], JSON_TYPE)
         self.assertEqual([p.package for p in search([index], "SONARR radarr")], ["yamcps-arr"])
@@ -379,21 +378,22 @@ class SearchCommandTests(unittest.TestCase):
             main()
         return stdout.getvalue(), stderr.getvalue()
 
-    def test_lists_plugins_with_status_and_install_command(self) -> None:
+    def test_lists_plugins_with_status(self) -> None:
         output, errors = self.run_cli("connectors", "search", "sonarr", pages=json_index())
         header, row = output.splitlines()
-        self.assertEqual(header.split("\t")[:5], ["Package", "Version", "yamcps", "API", "Status"])
+        self.assertEqual(
+            header.split("\t"),
+            ["Package", "Version", "yamcps", "Status", "Description", "Index"],
+        )
         self.assertEqual(
             row.split("\t"),
             [
                 "yamcps-arr",
                 "0.3.0",
                 ">=0.5.0,<0.6",
-                "1",
                 "compatible",
                 "Unified Sonarr and Radarr connector",
                 "pypi.org",
-                "pip install yamcps-arr",
             ],
         )
         self.assertIn("Searching pypi.org", errors)
@@ -401,7 +401,7 @@ class SearchCommandTests(unittest.TestCase):
     def test_unknown_fields_and_no_match(self) -> None:
         output, _ = self.run_cli("connectors", "search", "bare", pages=json_index())
         self.assertEqual(
-            output.splitlines()[1].split("\t")[:5], ["yamcps-bare", "-", "-", "-", "unknown"]
+            output.splitlines()[1].split("\t")[:4], ["yamcps-bare", "-", "-", "unknown"]
         )
         _, errors = self.run_cli("connectors", "search", "nothing", pages=json_index())
         self.assertIn("No plugin matches 'nothing'", errors)

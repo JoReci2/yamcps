@@ -26,14 +26,12 @@ from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
-from yamcps.connectors import SUPPORTED_PLUGIN_API_VERSIONS
+from yamcps.connectors import SUPPORTED_PLUGIN_API_VERSIONS, keyword_api_version, split_keywords
 
 PYPI_SIMPLE_URL = "https://pypi.org/simple/"
 """Index used when pip configures none."""
 
 PLUGIN_PREFIX = "yamcps-"
-API_KEYWORD_PREFIX = "yamcps-api-"
-"""Keyword prefix declaring the contract version in metadata, such as ``yamcps-api-1``."""
 
 MAX_LISTING_BYTES = 200_000_000
 MAX_PAGE_BYTES = 5_000_000
@@ -370,16 +368,6 @@ class PublishedPlugin:
             return "installed"
         return "compatible" if satisfied else "unknown"
 
-    def install_command(self) -> str:
-        """Build the pip command installing this plugin.
-
-        pip resolves the package from the same configured indexes as the search.
-
-        Returns:
-            A shell-quoted command line.
-        """
-        return f"pip install {self.package}"
-
 
 class _LinkParser(HTMLParser):
     def __init__(self) -> None:
@@ -552,21 +540,14 @@ def _repository(urls: Iterable[str], home_page: str) -> str:
 
 def _plugin_from_metadata(name: str, host: str, version: str, text: str) -> PublishedPlugin:
     message = HeaderParser().parsestr(text)
-    keywords = tuple(
-        word.strip() for word in re.split(r"[,\s]+", message.get("Keywords", "")) if word.strip()
-    )
-    api_versions = [
-        int(word.removeprefix(API_KEYWORD_PREFIX))
-        for word in keywords
-        if word.startswith(API_KEYWORD_PREFIX) and word.removeprefix(API_KEYWORD_PREFIX).isdigit()
-    ]
+    keywords = tuple(split_keywords(message.get("Keywords")))
     return PublishedPlugin(
         package=name,
         index=host,
         version=message.get("Version", version),
         summary=message.get("Summary", "").strip(),
         yamcps=yamcps_requirement(message.get_all("Requires-Dist") or []),
-        api_version=max(api_versions) if api_versions else None,
+        api_version=keyword_api_version(keywords),
         repository=_repository(message.get_all("Project-URL") or [], message.get("Home-page", "")),
         keywords=keywords,
     )

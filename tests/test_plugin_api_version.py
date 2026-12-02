@@ -3,14 +3,17 @@
 import unittest
 from importlib.metadata import PackageNotFoundError
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from yamcps import PLUGIN_API_VERSION, SUPPORTED_PLUGIN_API_VERSIONS
 from yamcps.connectors import (
     ConnectorError,
     check_api_version,
+    entry_point_api_version,
+    keyword_api_version,
     load,
     plugin_api_version,
+    split_keywords,
 )
 from yamcps.testing import assert_api_version
 
@@ -85,6 +88,32 @@ class ApiVersionLoadingTests(unittest.TestCase):
     def test_plugin_api_version_reads_declaration(self) -> None:
         self.assertIsNone(plugin_api_version(connector(declare=False)()))
         self.assertEqual(plugin_api_version(connector(1)()), 1)
+
+
+class KeywordApiVersionTests(unittest.TestCase):
+    def test_keywords(self) -> None:
+        self.assertEqual(
+            split_keywords("yamcps, yamcps-api-1 media"), ["yamcps", "yamcps-api-1", "media"]
+        )
+        self.assertEqual(split_keywords(None), [])
+        self.assertEqual(keyword_api_version(["yamcps-api-1", "yamcps-api-2"]), 2)
+        self.assertIsNone(keyword_api_version(["yamcps", "yamcps-api-x"]))
+
+    def test_entry_point_metadata_without_import(self) -> None:
+        entry = Mock()
+        entry.dist.metadata = {"Keywords": "yamcps,yamcps-api-1"}
+        self.assertEqual(entry_point_api_version(entry), 1)
+        entry.load.assert_not_called()
+        self.assertIsNone(entry_point_api_version(Mock(dist=None)))
+        entry.dist.metadata = {}
+        self.assertIsNone(entry_point_api_version(entry))
+
+    def test_demo_plugins_publish_the_keyword(self) -> None:
+        from yamcps.connectors import discover
+
+        for name in ("demo", "demo-rag", "demo-secrets"):
+            with self.subTest(name=name):
+                self.assertEqual(entry_point_api_version(discover()[name]), PLUGIN_API_VERSION)
 
 
 class ApiVersionTestKitTests(unittest.TestCase):

@@ -191,6 +191,54 @@ def check_api_version(connector: object) -> int:
     )
 
 
+API_KEYWORD_PREFIX = "yamcps-api-"
+"""Package keyword declaring the contract version, such as ``yamcps-api-1``."""
+
+
+def keyword_api_version(keywords: Iterable[str]) -> int | None:
+    """Read the contract version from package keywords.
+
+    Args:
+        keywords: Keywords of the package metadata.
+
+    Returns:
+        The highest ``yamcps-api-<n>`` version, or None when no keyword declares one.
+    """
+    versions = [
+        int(word.removeprefix(API_KEYWORD_PREFIX))
+        for word in keywords
+        if word.startswith(API_KEYWORD_PREFIX) and word.removeprefix(API_KEYWORD_PREFIX).isdigit()
+    ]
+    return max(versions) if versions else None
+
+
+def split_keywords(text: str | None) -> list[str]:
+    """Split a ``Keywords`` metadata field on commas and whitespace.
+
+    Args:
+        text: Raw field value, possibly None.
+
+    Returns:
+        Non-empty keywords.
+    """
+    return [word for word in re.split(r"[,\s]+", text or "") if word]
+
+
+def entry_point_api_version(entry: EntryPoint) -> int | None:
+    """Read the contract version a plugin package declares, without importing it.
+
+    Args:
+        entry: Entry point from ``discover()``.
+
+    Returns:
+        The version from the ``yamcps-api-<n>`` keyword of the distribution, or None.
+    """
+    distribution = entry.dist
+    if distribution is None:
+        return None
+    return keyword_api_version(split_keywords(distribution.metadata.get("Keywords")))
+
+
 def _validate(connector: Connector, name: str, seen: set[str]) -> None:
     identifier = connector.id
     if not isinstance(identifier, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", identifier):

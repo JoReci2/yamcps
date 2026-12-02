@@ -242,8 +242,8 @@ Dans un terminal, les listes sont présentées en tableaux colorés ; les assist
 la saisie. La configuration affiche aussi le défaut déclaré et la valeur actuelle
 (ou le défaut utilisé à la saisie). Les secrets restent masqués. Définir `NO_COLOR=1`
 pour désactiver les couleurs. Les sorties redirigées ne contiennent pas de codes
-couleur : `connectors list` conserve ses lignes nom/entry point séparées par une
-tabulation et `secrets list` conserve un nom par ligne.
+couleur : `connectors list` garde une ligne par connecteur (nom, entry point et
+version de l’API séparés par une tabulation) et `secrets list` conserve un nom par ligne.
 
 ### `client-config`
 
@@ -277,7 +277,9 @@ yamcps connectors install 'arr>=0.3' --upgrade
 yamcps connectors uninstall arr
 ```
 
-`list` affiche les connecteurs installés. Sans connecteur installé, le serveur
+`list` affiche les connecteurs installés, leur entry point et la version de
+l’API du contrat qu’ils déclarent (mot-clé `yamcps-api-<n>` de leur package,
+`-` si absent), sans importer les plugins. Sans connecteur installé, le serveur
 ne peut pas démarrer.
 
 `search`, `install` et `uninstall` cherchent, installent et désinstallent des
@@ -287,8 +289,8 @@ dans `pip.conf` ou par `PIP_INDEX_URL`. Aucune option propre à yamcps n’est
 nécessaire : configurer pip suffit, identifiants et certificat compris.
 
 `search` affiche le package, sa dernière version, les versions de yamcps
-acceptées, la version du contrat, le statut, la description, l’index et la
-commande d’installation. Chaque mot recherché doit apparaître dans le nom, la
+acceptées, le statut, la description et l’index ; installer ensuite le plugin
+avec `install`. Chaque mot recherché doit apparaître dans le nom, la
 description ou les mots-clés ; sans mot, tous les plugins sont affichés. Le statut
 vaut `installed`, `compatible`, `yamcps mismatch` (version de yamcps hors de la
 plage du plugin), `API <n> unsupported` (contrat trop récent : mettre à jour

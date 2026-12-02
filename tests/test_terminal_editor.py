@@ -85,11 +85,14 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), "Field\tValue\nkey\tone\\ntwo\\tthree\\r\\x1b\n")
 
     def test_connector_listing_does_not_import_plugins_and_preserves_plain_output(self):
-        entry = Mock(value="module:factory")
-        with patch("yamcps.cli.discover", return_value={"api": entry}):
+        entry = Mock(value="module:factory", dist=None)
+        declared = Mock(value="module:other")
+        declared.dist.metadata = {"Keywords": "yamcps, yamcps-api-1"}
+        with patch("yamcps.cli.discover", return_value={"api": entry, "other": declared}):
             stdout, _ = self.cli("connectors", "list")
-        self.assertEqual(stdout, "api\tmodule:factory\n")
+        self.assertEqual(stdout, "api\tmodule:factory\t-\nother\tmodule:other\t1\n")
         entry.load.assert_not_called()
+        declared.load.assert_not_called()
 
     def test_config_listing_metadata_missing_defaults_and_orphan_fields(self):
         self.store.set("api", "endpoint", "")
