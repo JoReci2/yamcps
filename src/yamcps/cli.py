@@ -31,6 +31,7 @@ from yamcps.configs import (
     prepare_configs,
 )
 from yamcps.connectors import ConnectorError, discover, load
+from yamcps.doctor import diagnose, exit_code
 from yamcps.editor import EditorError, edit_configs, edit_secrets
 from yamcps.http_auth import load_bearer_token, run_authenticated_http
 from yamcps.onboarding import (
@@ -157,6 +158,21 @@ def _client_config(args: argparse.Namespace) -> None:
         f"  {_command_line([command, *secret, *vault_args], windows=windows)}\n{usage}",
         file=sys.stderr,
     )
+
+
+def _doctor(args: argparse.Namespace) -> None:
+    checks = diagnose(
+        args.connector, vault=_select_vault(args), store=ConfigStore(args.config_file)
+    )
+    listing(
+        ["Status", "Check", "Detail", "Fix"],
+        [[check.status.upper(), check.subject, check.detail, check.fix] for check in checks],
+    )
+    errors = sum(check.status == "error" for check in checks)
+    warnings = sum(check.status == "warning" for check in checks)
+    print(f"{errors} error(s), {warnings} warning(s)", file=sys.stderr)
+    if code := exit_code(checks):
+        raise SystemExit(code)
 
 
 def _manage_secrets(args: argparse.Namespace) -> None:
@@ -301,6 +317,23 @@ def main() -> None:
     client.add_argument("--port", type=int, default=8000, help="HTTP port")
     client.add_argument("--config-file", type=Path)
     _vault_options(client)
+    doctor = commands.add_parser(
+        "doctor",
+        help="Diagnose the installation, plugins, configuration, secrets and RAG models",
+        description=(
+            "Check the installation in one pass and print a report with a fix for each "
+            "problem. Secret values are never printed and no network call is made. "
+            "Exit status: 0 when no check fails (warnings allowed), 1 on errors, "
+            "2 on invalid usage."
+        ),
+    )
+    doctor.add_argument(
+        "--connector",
+        action="append",
+        help="Check only this connector (repeatable); defaults to all installed plugins",
+    )
+    doctor.add_argument("--config-file", type=Path, help="Plaintext configuration JSON file")
+    _vault_options(doctor)
     serve = commands.add_parser(
         "serve",
         epilog=(
@@ -343,6 +376,9 @@ def main() -> None:
             return
         if args.command == "client-config":
             _client_config(args)
+            return
+        if args.command == "doctor":
+            _doctor(args)
             return
         if args.command == "connectors":
             listing(
