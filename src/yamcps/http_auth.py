@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import re
 import secrets
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 
 import uvicorn
@@ -12,6 +12,7 @@ from mcp.server import MCPServer
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from yamcps.http_security import OriginMiddleware, normalize_origin, sdk_transport_security
 from yamcps.onboarding import initialize_vault
 from yamcps.secrets import SecretError
 from yamcps.vault import Vault
@@ -199,15 +200,33 @@ class BearerMiddleware:
         await self.app(scope, receive, send)
 
 
-def run_authenticated_http(server: MCPServer, *, host: str, port: int, token: str) -> None:
-    """Run the SDK HTTP application behind Bearer authentication.
+def run_authenticated_http(
+    server: MCPServer,
+    *,
+    host: str,
+    port: int,
+    token: str,
+    allowed_origins: Iterable[str] = (),
+) -> None:
+    """Run the SDK HTTP application behind Origin checks and Bearer authentication.
+
+    Requests carrying an Origin header outside the loopback origins and
+    ``allowed_origins`` are rejected with HTTP 403 before authentication.
 
     Args:
         server: Composed MCP server.
         host: Listening IPv4 or IPv6 address.
         port: Listening TCP port.
         token: Shared token loaded from the encrypted vault.
+        allowed_origins: Extra browser origins allowed besides loopback ones.
+
+    Raises:
+        ValueError: An allowed origin is malformed.
     """
-    app = server.streamable_http_app(host=host)
+    origins = sorted({normalize_origin(origin) for origin in allowed_origins})
+    app = server.streamable_http_app(
+        host=host, transport_security=sdk_transport_security(host, origins)
+    )
     app.add_middleware(BearerMiddleware, token=token)
+    app.add_middleware(OriginMiddleware, allowed_origins=origins)
     uvicorn.run(app, host=host, port=port, log_config=None, access_log=False)

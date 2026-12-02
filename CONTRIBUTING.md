@@ -299,6 +299,10 @@ flowchart TB
   secrets, token HTTP, modèles RAG). Chaque vérification renvoie des `Check` sans valeur
   secrète ; aucun appel réseau, aucune modification du coffre ou de la configuration et aucun
   chargement de modèle. Les plugins sont chargés un par un pour signaler chaque erreur. Couvert par `tests/test_doctor.py`.
+- `src/yamcps/http_auth.py` : token Bearer HTTP (chargement, rotation, robustesse) et
+  lancement de l’application HTTP. Couvert par `tests/test_http_auth.py`.
+- `src/yamcps/http_security.py` : garde-fous d’exposition HTTP (`--allow-remote`,
+  validation de l’en-tête `Origin`). Couvert par `tests/test_http_security.py`.
 - `src/yamcps/connectors.py` : contrat structurel et découverte des entry points.
 - `src/yamcps/server.py` : composition des connecteurs et du catalogue de skills.
 - `src/yamcps/configs.py` : résolution et stockage des configurations non secrètes.
@@ -333,10 +337,41 @@ Le serveur s’appuie sur le SDK officiel `mcp>=2.3,<3`. Les logs vont sur stder
 messages du transport stdio. HTTP écoute par défaut sur `127.0.0.1:<port>/mcp`. `serve --ip` accepte
 une adresse IPv4 ou IPv6 validée avant le chargement des plugins et la transmet
 au SDK ; l’option est ignorée en stdio. Les noms DNS sont refusés.
-Le SDK applique ses protections DNS rebinding automatiques aux adresses loopback
-usuelles ; yamcps ne désactive ni ne remplace sa configuration de sécurité.
-Une écoute hors loopback constitue une ouverture réseau explicite.
 `--ip` conserve l’écoute locale pour les clients existants.
+
+### Exposition réseau et en-tête Origin
+
+`yamcps.http_security` regroupe les garde-fous d’exposition HTTP, appliqués avant
+le chargement du token et des plugins :
+
+- `check_listen_address(ip, allow_remote=...)` lève `HttpSecurityError` pour une
+  adresse qui écoute sur toutes les interfaces (`is_all_interfaces` : `0.0.0.0`,
+  `::`, `::ffff:0.0.0.0`) sans `--allow-remote`. La CLI la convertit en code 2.
+  Les autres adresses, y compris d’un réseau local, restent acceptées.
+- `exposure_warning(ip)` produit un avertissement WARNING (sans secret) pour toute
+  adresse hors loopback, au démarrage de `serve` et dans `client-config`.
+- `OriginMiddleware` est la couche ASGI la plus externe : sans en-tête `Origin`
+  (clients de bureau), la requête continue ; une origine unique, valide et
+  autorisée continue ; sinon la réponse est `403 {"error": "invalid_origin"}`
+  avant l’authentification Bearer. Les origines loopback (`localhost`, `127.0.0.1`,
+  `[::1]`, HTTP ou HTTPS, tout port) sont toujours autorisées ; les autres viennent
+  de `--allowed-origin`, normalisées par `normalize_origin` (minuscules, port par
+  défaut retiré, ni chemin, ni identifiants, ni joker). `Origin: null` est refusé.
+- `sdk_transport_security(host, origins)` conserve la protection DNS rebinding du
+  SDK sur loopback (contrôle `Host` étendu à l’adresse d’écoute, par exemple
+  `127.0.0.2`) en alignant sa liste d’origines sur celle de yamcps : sans cela, le
+  SDK refuserait les origines ajoutées par `--allowed-origin`. Hors loopback, la
+  valeur `None` laisse le SDK désactiver son contrôle Host (les noms DNS joignables
+  ne sont pas connus) ; le contrôle Origin de yamcps reste actif.
+
+La spécification MCP (Streamable HTTP) demande de valider `Origin` contre le DNS
+rebinding. Le SDK `mcp` 2.3 ne le fait que pour `127.0.0.1`, `localhost` et `::1`
+et avec une liste figée, d’où ce middleware indépendant de l’adresse. yamcps ne
+gère pas CORS : les prévalidations `OPTIONS` reçoivent 401 comme avant.
+
+Changements de comportement : `--ip 0.0.0.0` et `--ip ::` échouent désormais sans
+`--allow-remote`, et une requête navigateur d’une origine non loopback reçoit 403
+quelle que soit l’adresse d’écoute.
 
 ### Authentification HTTP obligatoire
 
@@ -350,9 +385,11 @@ Un token manquant, invalide ou un coffre illisible empêche l’écoute HTTP.
 Stdio ne charge pas ce secret serveur.
 
 `yamcps.http_auth.run_authenticated_http` construit l’application publique
-`MCPServer.streamable_http_app(host=...)` et ajoute un middleware ASGI avant de
-la lancer avec Uvicorn, déjà fourni par le SDK. Le cycle de vie, les sessions et
-les protections réseau du SDK sont conservés. Le middleware exige exactement un
+`MCPServer.streamable_http_app(host=..., transport_security=...)` et ajoute les
+middlewares ASGI Bearer puis Origin (le plus externe) avant de la lancer avec
+Uvicorn, déjà fourni par le SDK. Son paramètre facultatif `allowed_origins`
+reçoit les valeurs de `--allowed-origin`. Le cycle de vie, les sessions et les
+protections réseau du SDK sont conservés. Le middleware exige exactement un
 en-tête Authorization Bearer valide pour chaque requête HTTP, avant le traitement
 MCP ; les méthodes GET, POST et DELETE sont toutes protégées. Les comparaisons
 utilisent `hmac.compare_digest` sur des empreintes SHA-256 de longueur fixe.

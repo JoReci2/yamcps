@@ -70,7 +70,9 @@ class LoggingTests(unittest.TestCase):
         self.assertNotIn("third party payload", stderr.getvalue())
         if transport == "http":
             host = options[options.index("--ip") + 1] if "--ip" in options else "127.0.0.1"
-            run_http.assert_called_once_with(server, host=host, port=8000, token="test-token")
+            run_http.assert_called_once_with(
+                server, host=host, port=8000, token="test-token", allowed_origins=[]
+            )
             server.run.assert_not_called()
         else:
             server.run.assert_called_once_with(transport="stdio")
@@ -87,9 +89,12 @@ class LoggingTests(unittest.TestCase):
             self.assertNotIn("connector detail", normal)
 
     def test_http_listen_ip(self):
-        for address in ("192.0.2.1", "0.0.0.0", "::1", "::"):
+        for address in ("192.0.2.1", "::1"):
             with self.subTest(address=address):
                 self.run_cli(False, "http", options=("--ip", address))
+        for address in ("0.0.0.0", "::"):
+            with self.subTest(address=address):
+                self.run_cli(False, "http", options=("--ip", address, "--allow-remote"))
 
     def test_stdio_accepts_ip_without_changing_transport(self):
         self.run_cli(False, options=("--ip", "192.0.2.1"))
