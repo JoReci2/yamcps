@@ -295,6 +295,10 @@ flowchart TB
   `mcpServers` et `vscode` à partir d’un chemin d’interpréteur Windows ou Unix ; le token
   HTTP n’y figure jamais (`<token>` ou saisie masquée VS Code). Couvert par
   `tests/test_client_config.py`.
+- `src/yamcps/doctor.py` : diagnostics de `yamcps doctor` (Python, plugins, configurations,
+  secrets, token HTTP, modèles RAG). Chaque vérification renvoie des `Check` sans valeur
+  secrète ; aucun appel réseau, aucune modification du coffre ou de la configuration et aucun
+  chargement de modèle. Les plugins sont chargés un par un pour signaler chaque erreur. Couvert par `tests/test_doctor.py`.
 - `src/yamcps/connectors.py` : contrat structurel et découverte des entry points.
 - `src/yamcps/server.py` : composition des connecteurs et du catalogue de skills.
 - `src/yamcps/configs.py` : résolution et stockage des configurations non secrètes.

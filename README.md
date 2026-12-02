@@ -73,6 +73,8 @@ yamcps connectors list
 # Si le connecteur demande des secrets ou des paramètres obligatoires :
 yamcps secrets set --connector <identifiant>
 yamcps configs set --connector <identifiant>
+# Vérifier l’installation en une passe :
+yamcps doctor
 ```
 
 Remplacer `<identifiant>` par le nom affiché pour le connecteur installé.
@@ -226,6 +228,43 @@ yamcps connectors list
 
 Afficher les connecteurs disponibles. Sans connecteur installé, le serveur
 ne peut pas démarrer.
+
+### `doctor`
+
+```sh
+yamcps doctor
+yamcps doctor --connector my-api
+yamcps doctor --vault ./secrets.yamcps-vault --key-file ./master.yamcps-key
+```
+
+Vérifier l’installation en une passe et afficher un rapport `OK`, `WARNING` ou
+`ERROR`, avec la commande de correction de chaque problème :
+
+- version de Python et de yamcps ;
+- plugins découverts, erreurs de chargement et identifiants en double ;
+- configurations et secrets obligatoires manquants, selon la configuration résolue ;
+- présence, format et robustesse du token Bearer HTTP (au moins 32 caractères aléatoires) ;
+- état des modèles RAG déclarés : dossier local, `modules.json`, poids et extra `rag`.
+
+| Option | Rôle |
+| --- | --- |
+| `--connector` | Connecteur à vérifier ; option répétable, tous les plugins par défaut |
+| `--config-file` | Fichier JSON des paramètres à vérifier |
+| `--vault` et `--key-file` | Coffre et clé à vérifier, fournis ensemble |
+
+Aucune valeur secrète n’est affichée et aucun appel réseau n’est effectué. La commande
+importe les plugins sélectionnés et déchiffre le coffre pour vérifier la présence des
+secrets ; elle ne démarre pas le serveur, ne modifie ni la configuration ni le coffre et ne
+charge aucun modèle. Un token HTTP absent n’est qu’un avertissement, car il n’est requis
+que pour `--transport http`.
+
+Code de sortie : `0` sans erreur (les avertissements sont tolérés), `1` si une
+vérification échoue, `2` en cas d’usage invalide. Redirigé, le rapport est une liste
+séparée par des tabulations avec une ligne d’en-tête ; le résumé est écrit sur stderr.
+
+```sh
+yamcps doctor > rapport.tsv || echo "Corriger les erreurs signalées"
+```
 
 ### `secrets`
 
@@ -453,6 +492,10 @@ dépend des fonctionnalités du client. Redémarrer le serveur après toute
 modification des fichiers ou installation d’un plugin.
 
 ## Résoudre les erreurs courantes
+
+Commencer par `yamcps doctor` (avec les mêmes `--connector`, `--config-file`,
+`--vault` et `--key-file` que `serve`) : il signale la plupart des problèmes
+ci-dessous et la commande qui les corrige.
 
 - **Commande introuvable** : activer l’environnement virtuel ou utiliser le chemin
   absolu de son exécutable `yamcps`.
