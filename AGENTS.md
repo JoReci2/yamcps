@@ -53,8 +53,13 @@ dans le `README.md`. Ne pas les réintroduire dans ce dépôt.
 - Convention : `yamcps-github` / `yamcps_github` / `github`, outils et prompts préfixés
   `github_`. Signaler explicitement doublons et erreurs de plugin.
 - Préserver stdout pour le protocole stdio ; envoyer les logs sur stderr.
-- Garder HTTP sur loopback par défaut. L’accès distant et l’authentification
-  nécessitent un changement de périmètre explicite.
+- Garder HTTP sur loopback par défaut. L’écoute sur toutes les interfaces
+  (`0.0.0.0`, `::`) exige `--allow-remote` ; ne pas l’autoriser implicitement.
+  Le token Bearer reste obligatoire, y compris sur loopback.
+- Valider l’en-tête `Origin` de chaque requête HTTP (`http_security.OriginMiddleware`) :
+  absent accepté, loopback toujours accepté, autres origines seulement via
+  `--allowed-origin`, sinon 403. Garder la configuration Host/Origin du SDK alignée
+  (`sdk_transport_security`) plutôt que de la désactiver.
 - Les skills sont des fichiers servis, pas des scripts à exécuter. Préserver
   l’indexation au démarrage, les empreintes, le refus des symlinks et des lectures
   hors racine. Inclure les fichiers des skills dans les distributions.

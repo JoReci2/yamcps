@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import httpx2
 
@@ -22,6 +22,7 @@ from yamcps.http_auth import (
     token_created_at,
     token_warnings,
 )
+from yamcps.http_security import OriginMiddleware, sdk_transport_security
 from yamcps.onboarding import initialize_vault
 from yamcps.secrets import SecretError
 from yamcps.vault import Vault
@@ -155,9 +156,15 @@ class BearerConfigurationTests(unittest.TestCase):
         server = Mock()
         with patch("yamcps.http_auth.uvicorn.run") as run:
             run_authenticated_http(server, host="::1", port=9000, token="test-token")
-        server.streamable_http_app.assert_called_once_with(host="::1")
-        server.streamable_http_app.return_value.add_middleware.assert_called_once_with(
-            BearerMiddleware, token="test-token"
+        server.streamable_http_app.assert_called_once_with(
+            host="::1", transport_security=sdk_transport_security("::1", [])
+        )
+        self.assertEqual(
+            server.streamable_http_app.return_value.add_middleware.call_args_list,
+            [
+                call(BearerMiddleware, token="test-token"),
+                call(OriginMiddleware, allowed_origins=[]),
+            ],
         )
         run.assert_called_once_with(
             server.streamable_http_app.return_value,

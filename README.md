@@ -153,7 +153,8 @@ Le JSON est affiché sur stdout ; la commande de démarrage, l’emplacement du 
 et la marche à suivre pour le token sur stderr. Le token n’est jamais lu ni affiché :
 au format `mcpServers`, remplacer `<token>` dans l’en-tête `Authorization` ; au
 format `vscode`, VS Code le demande dans une saisie masquée. `--ip` doit être
-l’adresse que le client joint (`0.0.0.0` et `::` sont refusés).
+l’adresse que le client joint (`0.0.0.0` et `::` sont refusés) ; hors loopback,
+un avertissement rappelle de placer HTTPS devant le serveur.
 
 Démarrer ensuite le serveur dans un terminal et le laisser ouvert.
 
@@ -191,9 +192,35 @@ HTTP écoute sur `127.0.0.1` par défaut. Pour choisir une autre adresse IPv4 ou
 yamcps serve --transport http --ip 192.168.1.10 --port 8000
 ```
 
-`0.0.0.0` écoute sur toutes les interfaces IPv4. Dans le client, utiliser l’adresse
-joignable du serveur, par exemple `http://192.168.1.10:8000/mcp` ou
-`http://[::1]:8000/mcp` en IPv6. Les noms DNS ne sont pas acceptés par `--ip`.
+Dans le client, utiliser l’adresse joignable du serveur, par exemple
+`http://192.168.1.10:8000/mcp` ou `http://[::1]:8000/mcp` en IPv6. Les noms DNS
+ne sont pas acceptés par `--ip`. Hors loopback, un avertissement rappelle au
+démarrage que le token circule en clair sans HTTPS.
+
+Écouter sur toutes les interfaces (`0.0.0.0` en IPv4, `::` en IPv6) exige le
+drapeau explicite `--allow-remote` ; sans lui, le serveur refuse de démarrer :
+
+```sh
+yamcps serve --transport http --ip 0.0.0.0 --allow-remote
+```
+
+#### En-tête `Origin` (protection DNS rebinding)
+
+Une requête HTTP qui porte un en-tête `Origin` (envoyé par les navigateurs) est
+refusée avec HTTP 403 si cette origine n’est pas autorisée, quelle que soit
+l’adresse d’écoute. Les origines loopback (`http://localhost`, `http://127.0.0.1`,
+`http://[::1]`, en HTTP ou HTTPS et sur tout port) sont toujours acceptées. Les
+clients MCP de bureau (Claude Desktop, VS Code, Cursor…) n’envoient pas d’`Origin`
+et ne sont pas concernés. Pour autoriser une application web, répéter
+`--allowed-origin` :
+
+```sh
+yamcps serve --transport http --allowed-origin https://app.example.com
+```
+
+La valeur est une origine `schéma://hôte[:port]`, sans chemin ni joker. yamcps ne
+répond pas aux requêtes CORS de prévalidation : une application web d’une autre
+origine passe en pratique par un reverse proxy qui les gère.
 
 Le token donne accès à tous les connecteurs chargés, sans distinction d’utilisateur
 ni expiration automatique. Pour un accès réseau, utiliser HTTPS via un reverse
@@ -474,6 +501,8 @@ yamcps serve --transport http --port 8000
 | `--log-path` | Fichier de log (défaut : `~/.config/yamcps/yamcps.log`) |
 | `--transport` | Choisir `stdio` (par défaut) ou `http` |
 | `--ip` | Adresse IPv4 ou IPv6 d’écoute HTTP (`127.0.0.1` par défaut), ignorée en stdio |
+| `--allow-remote` | Autoriser `--ip 0.0.0.0` ou `--ip ::` (écoute sur toutes les interfaces), HTTP seulement |
+| `--allowed-origin` | Origine navigateur acceptée en plus des origines loopback ; option répétable, HTTP seulement |
 | `--port` | Choisir le port HTTP (8000 par défaut) |
 | `--token-max-age` | Âge maximal du token Bearer en jours avant avertissement (90 par défaut, `0` désactive), HTTP seulement |
 | `--config-file` | Choisir le fichier JSON des paramètres non secrets |
@@ -531,6 +560,11 @@ ci-dessous et la commande qui les corrige.
 - **Port occupé** : choisir un autre port avec `--port` et adapter l’URL du client.
 - **Skill absent** : vérifier que son connecteur est sélectionné et que le client
   sait lire les ressources MCP ou l’extension Skills.
+
+- **`--ip 0.0.0.0 listens on every network interface`** : ajouter `--allow-remote`
+  ou indiquer l’adresse d’une seule interface.
+- **HTTP 403 `invalid_origin`** : la requête vient d’une page web dont l’origine
+  n’est pas autorisée ; l’ajouter avec `--allowed-origin` si elle est légitime.
 
 HTTP reste local par défaut ; toute écoute réseau via `--ip` nécessite un contrôle d’accès adapté.
 

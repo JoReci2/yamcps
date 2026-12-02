@@ -92,6 +92,8 @@ async def test_http(tmp_path):
             "127.0.0.1",
             "--port",
             str(port),
+            "--allowed-origin",
+            "https://app.example.com",
             stdout=output,
             stderr=output,
         )
@@ -118,8 +120,19 @@ async def test_http(tmp_path):
                     assert response.status_code == 401
             async with httpx2.AsyncClient(
                 headers={"Authorization": "Bearer integration-test-token"}
+            ) as authenticated:
+                for origin in ("http://evil.example", "http://localhost.evil.example"):
+                    response = await authenticated.post(url, headers={"Origin": origin})
+                    assert response.status_code == 403
+            async with httpx2.AsyncClient(
+                headers={"Authorization": "Bearer integration-test-token"}
             ) as http_client:
                 await exercise(streamable_http_client(url, http_client=http_client))
+            for origin in ("http://localhost:6274", "https://app.example.com"):
+                async with httpx2.AsyncClient(
+                    headers={"Authorization": "Bearer integration-test-token", "Origin": origin}
+                ) as browser_client:
+                    await exercise(streamable_http_client(url, http_client=browser_client))
         finally:
             if process.returncode is None:
                 process.terminate()

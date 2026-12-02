@@ -40,6 +40,13 @@ from yamcps.http_auth import (
     run_authenticated_http,
     token_warnings,
 )
+from yamcps.http_security import (
+    ALLOW_REMOTE_FLAG,
+    HttpSecurityError,
+    check_listen_address,
+    exposure_warning,
+    normalize_origin,
+)
 from yamcps.onboarding import (
     configure_secrets,
     default_vault,
@@ -58,6 +65,15 @@ def _listen_ip(value: str) -> str:
         return str(ip_address(value))
     except ValueError as exc:
         raise argparse.ArgumentTypeError("--ip must be a valid IPv4 or IPv6 address") from exc
+
+
+def _origin(value: str) -> str:
+    try:
+        return normalize_origin(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "--allowed-origin must be an origin such as https://app.example.com"
+        ) from exc
 
 
 def _positive_bytes(value: str) -> int:
@@ -177,6 +193,8 @@ def _client_config(args: argparse.Namespace) -> None:
         f"  {_command_line([command, *secret, *vault_args], windows=windows)}\n{usage}",
         file=sys.stderr,
     )
+    if warning := exposure_warning(args.ip):
+        print(f"Warning: {warning}.", file=sys.stderr)
 
 
 def _doctor(args: argparse.Namespace) -> None:
@@ -210,6 +228,14 @@ def _http_token(vault: Vault, max_age_days: int) -> str:
     for message in token_warnings(vault.values(), max_age_days=max_age_days):
         logging.getLogger(__name__).warning(message)
     return token
+
+
+def _check_exposure(args: argparse.Namespace) -> None:
+    if args.transport != "http":
+        return
+    check_listen_address(args.ip, allow_remote=args.allow_remote)
+    if warning := exposure_warning(args.ip):
+        logging.getLogger(__name__).warning(warning)
 
 
 def _set_secret(args: argparse.Namespace, vault: Vault) -> None:
@@ -391,7 +417,9 @@ def main() -> None:
         "serve",
         epilog=(
             "HTTP requires a Bearer token in the encrypted vault. Generate one with: "
-            "yamcps secrets rotate-token"
+            "yamcps secrets rotate-token. HTTP requests with an Origin header other than "
+            "localhost, 127.0.0.1 or [::1] are rejected (403) unless allowed with "
+            "--allowed-origin."
         ),
     )
     serve.add_argument(
@@ -405,7 +433,29 @@ def main() -> None:
         "--ip",
         type=_listen_ip,
         default="127.0.0.1",
-        help="HTTP listening IPv4 or IPv6 address (default: 127.0.0.1)",
+        help=(
+            "HTTP listening IPv4 or IPv6 address (default: 127.0.0.1); "
+            f"0.0.0.0 and :: require {ALLOW_REMOTE_FLAG}"
+        ),
+    )
+    serve.add_argument(
+        ALLOW_REMOTE_FLAG,
+        action="store_true",
+        help=(
+            "Allow --ip 0.0.0.0 or :: to listen on every network interface; "
+            "put HTTPS (reverse proxy or encrypted tunnel) in front of the server"
+        ),
+    )
+    serve.add_argument(
+        "--allowed-origin",
+        action="append",
+        type=_origin,
+        default=[],
+        metavar="ORIGIN",
+        help=(
+            "Also accept HTTP requests whose Origin header is ORIGIN, such as "
+            "https://app.example.com (repeatable); loopback origins are always accepted"
+        ),
     )
     serve.add_argument(
         "--debug", action="store_true", help="Enable detailed engine and connector logs"
@@ -455,6 +505,7 @@ def main() -> None:
             return
         if not 1 <= args.port <= 65535:
             parser.error("--port must be between 1 and 65535")
+        _check_exposure(args)
         vault = _select_vault(args)
         token = _http_token(vault, args.token_max_age) if args.transport == "http" else ""
         server = create_server(
@@ -467,7 +518,13 @@ def main() -> None:
         if args.transport == "stdio":
             server.run(transport="stdio")
         else:
-            run_authenticated_http(server, host=args.ip, port=args.port, token=token)
+            run_authenticated_http(
+                server,
+                host=args.ip,
+                port=args.port,
+                token=token,
+                allowed_origins=args.allowed_origin,
+            )
     except (
         ConnectorError,
         SecretError,
@@ -475,5 +532,6 @@ def main() -> None:
         ModelDownloadError,
         EditorError,
         ClientConfigError,
+        HttpSecurityError,
     ) as exc:
         parser.exit(2, f"yamcps: {exc}\n")

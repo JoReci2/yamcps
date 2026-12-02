@@ -184,6 +184,14 @@ class CliTests(unittest.TestCase):
         self.assertIn("secrets rotate-token", err)
         self.assertIn("Replace <token>", err)
 
+    def test_http_on_network_address_reminds_https(self):
+        _, err = self.run_cli("--transport", "http", "--ip", "192.168.1.10")
+        self.assertIn("--ip 192.168.1.10", err)
+        self.assertIn("Warning: HTTP listens on 192.168.1.10", err)
+        self.assertIn("HTTPS", err)
+        _, err = self.run_cli("--transport", "http")
+        self.assertNotIn("Warning", err)
+
     def test_vscode_http_with_custom_vault(self):
         out, err = self.run_cli(
             "--transport", "http", "--format", "vscode", "--vault", "a b", "--key-file", "k"
