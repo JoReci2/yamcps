@@ -16,16 +16,21 @@ from typing import Any
 
 from yamcps.configs import ConfigError, ConfigStore, ConnectorConfigs, _key, config_requirements
 from yamcps.connectors import Connector, ConnectorError, load
-from yamcps.http_auth import _BEARER_TOKEN, _TOKEN_COMMAND, _TOKEN_KEY
+from yamcps.http_auth import (
+    _BEARER_TOKEN,
+    _TOKEN_KEY,
+    DEFAULT_TOKEN_MAX_AGE_DAYS,
+    MIN_TOKEN_LENGTH,
+    ROTATE_COMMAND,
+    is_weak_token,
+    token_warnings,
+)
 from yamcps.onboarding import requirements_for_configs
 from yamcps.rag import RagConfig
 from yamcps.secrets import ConnectorSecrets, SecretError
 from yamcps.vault import Vault
 
 MIN_PYTHON = (3, 12)
-MIN_TOKEN_LENGTH = 32
-MIN_TOKEN_DISTINCT = 10
-_GENERATE_HINT = "python -c 'import secrets; print(secrets.token_urlsafe(32))'"
 
 
 class Status(StrEnum):
@@ -249,7 +254,7 @@ def read_vault(vault: Vault) -> tuple[list[Check], dict[str, str] | None]:
 
 
 def check_bearer_token(vault_values: Mapping[str, str] | None) -> list[Check]:
-    """Check presence, format and strength of the HTTP Bearer token.
+    """Check presence, format, strength and age of the HTTP Bearer token.
 
     Args:
         vault_values: Decrypted vault content, or None when the vault is unreadable.
@@ -261,17 +266,21 @@ def check_bearer_token(vault_values: Mapping[str, str] | None) -> list[Check]:
         return []
     token = vault_values.get(_TOKEN_KEY, "")
     if not token:
-        return [_warning("http token", "missing; required for --transport http", _TOKEN_COMMAND)]
+        return [_warning("http token", "missing; required for --transport http", ROTATE_COMMAND)]
     if _BEARER_TOKEN.fullmatch(token) is None:
-        return [_error("http token", "invalid format", _TOKEN_COMMAND)]
-    if len(token) < MIN_TOKEN_LENGTH or len(set(token)) < MIN_TOKEN_DISTINCT:
+        return [_error("http token", "invalid format", ROTATE_COMMAND)]
+    if is_weak_token(token):
         return [
             _warning(
                 "http token",
                 f"weak; use at least {MIN_TOKEN_LENGTH} random characters",
-                f"{_TOKEN_COMMAND} (generate one with: {_GENERATE_HINT})",
+                ROTATE_COMMAND,
             )
         ]
+    if problems := token_warnings(vault_values, max_age_days=DEFAULT_TOKEN_MAX_AGE_DAYS):
+        detail = problems[0].removeprefix("HTTP Bearer token ").removeprefix("is ")
+        detail = detail.split(";")[0]
+        return [_warning("http token", detail, ROTATE_COMMAND)]
     return [_ok("http token", "set (value hidden)")]
 
 

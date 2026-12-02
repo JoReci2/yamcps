@@ -59,6 +59,7 @@ class LoggingTests(unittest.TestCase):
             patch("yamcps.cli.create_server", side_effect=compose),
             patch("yamcps.cli._select_vault"),
             patch("yamcps.cli.load_bearer_token", return_value="test-token"),
+            patch("yamcps.cli.token_warnings", return_value=[]),
             patch("yamcps.cli.run_authenticated_http") as run_http,
             contextlib.redirect_stderr(stderr),
             contextlib.redirect_stdout(stdout),

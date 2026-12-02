@@ -181,6 +181,7 @@ class CliTests(unittest.TestCase):
         self.assertIn(f'"{WINDOWS_SCRIPT}" serve --transport http --ip 127.0.0.1', err)
         self.assertIn("secrets.yamcps-vault", err)
         self.assertIn("--connector yamcps-server --name bearer-token", err)
+        self.assertIn("secrets rotate-token", err)
         self.assertIn("Replace <token>", err)
 
     def test_vscode_http_with_custom_vault(self):

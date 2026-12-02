@@ -123,13 +123,21 @@ dans un terminal avant de lancer le client : voir la [configuration](#configurat
 ### HTTP (Streamable HTTP)
 
 L’authentification Bearer est obligatoire pour HTTP, y compris sur loopback.
-Configurer d’abord un token long et aléatoire dans le coffre chiffré :
+Générer d’abord un token aléatoire dans le coffre chiffré :
+
+```sh
+yamcps secrets rotate-token
+```
+
+Le token est affiché **une seule fois** sur stdout : le copier aussitôt dans le
+client MCP. Il n’est jamais écrit dans les logs. Pour choisir soi-même la valeur,
+utiliser plutôt la saisie masquée :
 
 ```sh
 yamcps secrets set --connector yamcps-server --name bearer-token
 ```
 
-La saisie est masquée. Utiliser un token ASCII sans espaces (lettres, chiffres,
+Utiliser alors un token ASCII sans espaces (lettres, chiffres,
 `-`, `.`, `_`, `~`, `+`, `/`, avec éventuellement des `=` à la fin).
 Le token n’est jamais un argument CLI ni un paramètre JSON. Le nom
 `yamcps-server` est réservé aux secrets du serveur, sans plugin à installer.
@@ -168,8 +176,13 @@ ou dans l’en-tête `Authorization: Bearer <token>`. Sans token valide, les req
 sont refusées (HTTP 401). Le serveur HTTP ne démarre pas sans token configuré.
 Stdio ne nécessite pas de token.
 
-Pour changer de token, relancer `secrets set`, redémarrer le serveur et mettre à
-jour les clients. Avec un coffre personnalisé, utiliser les mêmes options
+Pour changer de token, lancer `yamcps secrets rotate-token`, redémarrer le serveur
+et mettre à jour les clients : l’ancien token est refusé après le redémarrage.
+Au démarrage HTTP, un avertissement est écrit sur stderr si le token compte moins
+de 32 caractères (ou moins de 10 caractères distincts), si sa date de création est
+inconnue (token saisi avec `secrets set` ou l’éditeur) ou s’il est plus ancien que
+`--token-max-age` jours (90 par défaut, `0` désactive le contrôle d’âge). Le serveur
+démarre quand même ; aucune valeur n’apparaît dans ces messages. Avec un coffre personnalisé, utiliser les mêmes options
 `--vault` et `--key-file` pour la configuration et le démarrage.
 
 HTTP écoute sur `127.0.0.1` par défaut. Pour choisir une autre adresse IPv4 ou IPv6 :
@@ -243,7 +256,8 @@ Vérifier l’installation en une passe et afficher un rapport `OK`, `WARNING` o
 - version de Python et de yamcps ;
 - plugins découverts, erreurs de chargement et identifiants en double ;
 - configurations et secrets obligatoires manquants, selon la configuration résolue ;
-- présence, format et robustesse du token Bearer HTTP (au moins 32 caractères aléatoires) ;
+- présence, format, robustesse (au moins 32 caractères aléatoires) et âge (90 jours)
+  du token Bearer HTTP, avec `yamcps secrets rotate-token` comme correction ;
 - état des modèles RAG déclarés : dossier local, `modules.json`, poids et extra `rag`.
 
 | Option | Rôle |
@@ -277,11 +291,21 @@ yamcps secrets set --connector my-api
 yamcps secrets set --connector my-api --name token
 yamcps secrets list
 yamcps secrets delete --connector my-api --name token
+yamcps secrets rotate-token
 ```
 
 `set` demande les valeurs avec saisie masquée ; une saisie vide conserve une valeur
 existante. Les modifications sont enregistrées une fois toutes les saisies réussies.
 `list` affiche uniquement les noms. Aucun secret ne se transmet avec `--value`.
+
+`rotate-token` remplace le token Bearer HTTP par une valeur aléatoire forte
+(`secrets.token_urlsafe`, 43 caractères), l’enregistre dans le coffre avec sa date
+de création, puis l’affiche une seule fois sur stdout ; les consignes vont sur
+stderr. Le coffre est créé s’il n’existe pas. La date est liée à une empreinte du
+token dans le coffre chiffré : un token remplacé ensuite par `secrets set` ou
+l’éditeur est considéré comme non daté. Le token n’est jamais un argument CLI ni
+écrit dans les logs. Redémarrer le serveur HTTP et mettre à jour les clients après
+une rotation.
 
 Le coffre et sa clé sont créés au premier enregistrement :
 
@@ -451,6 +475,7 @@ yamcps serve --transport http --port 8000
 | `--transport` | Choisir `stdio` (par défaut) ou `http` |
 | `--ip` | Adresse IPv4 ou IPv6 d’écoute HTTP (`127.0.0.1` par défaut), ignorée en stdio |
 | `--port` | Choisir le port HTTP (8000 par défaut) |
+| `--token-max-age` | Âge maximal du token Bearer en jours avant avertissement (90 par défaut, `0` désactive), HTTP seulement |
 | `--config-file` | Choisir le fichier JSON des paramètres non secrets |
 | `--vault` et `--key-file` | Choisir ensemble le coffre et sa clé |
 

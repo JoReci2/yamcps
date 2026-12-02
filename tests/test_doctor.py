@@ -5,6 +5,7 @@ import io
 import json
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 from importlib.metadata import EntryPoint, PackageNotFoundError
 from pathlib import Path
 from unittest.mock import patch
@@ -24,6 +25,7 @@ from yamcps.doctor import (
     exit_code,
     read_vault,
 )
+from yamcps.http_auth import _fingerprint
 from yamcps.rag import RagConfig
 from yamcps.secrets import SecretSpec
 from yamcps.vault import Vault
@@ -31,6 +33,11 @@ from yamcps.vault import Vault
 TOKEN_KEY = "YAMCPS_YAMCPS_SERVER_BEARER_TOKEN"
 STRONG_TOKEN = "Zx8-kQ2_vB7nM4pL9wR3tY6uI1oA5sD0fG"
 SECRET_VALUE = "s3cr3t-value-never-printed"
+
+
+def dated(token, days=0):
+    created = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    return {TOKEN_KEY: token, TOKEN_KEY + "_CREATED_AT": f"{created} {_fingerprint(token)}"}
 
 
 def entry(name, value=None):
@@ -224,15 +231,25 @@ class VaultAndTokenTests(unittest.TestCase):
             ({TOKEN_KEY: "bad token"}, Status.ERROR),
             ({TOKEN_KEY: "short"}, Status.WARNING),
             ({TOKEN_KEY: "a" * 40}, Status.WARNING),
-            ({TOKEN_KEY: STRONG_TOKEN}, Status.OK),
+            ({TOKEN_KEY: STRONG_TOKEN}, Status.WARNING),
+            (dated(STRONG_TOKEN, 365), Status.WARNING),
+            (dated(STRONG_TOKEN), Status.OK),
         ]
         for values, expected in cases:
             with self.subTest(values=values):
                 checks = check_bearer_token(values)
                 self.assertEqual(checks[0].status, expected)
+                if expected is Status.WARNING and values:
+                    self.assertEqual(checks[0].fix, "yamcps secrets rotate-token")
                 for value in values.values():
                     self.assertNotIn(value, repr(checks))
         self.assertEqual(check_bearer_token(None), [])
+        undated, old = (
+            check_bearer_token(values)[0].detail
+            for values in ({TOKEN_KEY: STRONG_TOKEN}, dated(STRONG_TOKEN, 365))
+        )
+        self.assertEqual(undated, "creation date is unknown")
+        self.assertEqual(old, "365 days old (limit: 90)")
 
 
 class RagTests(unittest.TestCase):
@@ -298,7 +315,7 @@ class CliTests(unittest.TestCase):
         self.vault.initialize()
         self.vault.update(
             {
-                TOKEN_KEY: STRONG_TOKEN,
+                **dated(STRONG_TOKEN),
                 "YAMCPS_DEMO_SECRETS_TOKEN": SECRET_VALUE,
                 "YAMCPS_DEMO_SECRETS_USERNAME": "user-" + SECRET_VALUE,
             }
