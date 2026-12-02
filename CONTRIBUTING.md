@@ -528,11 +528,12 @@ point et fichiers de skills inclus dans le wheel.
 
 ## Tester un connecteur (`yamcps.testing`)
 
-À partir de yamcps 0.6.0, le module `yamcps.testing` fournit les fixtures et vérifications
+À partir de yamcps 0.5.0, le module `yamcps.testing` fournit les fixtures et vérifications
 d’intégration que chaque dépôt de plugin réécrivait. Il ne dépend que de yamcps et du SDK MCP :
 aucun extra n’est nécessaire. Ses assertions lèvent `AssertionError` et fonctionnent aussi bien
 avec pytest qu’avec `unittest.TestCase` ou `unittest.IsolatedAsyncioTestCase`. Le plugin doit
-être installé (par exemple `pip install -e .`) pour que son entry point soit découvert.
+être installé (par exemple `pip install -e .`) pour que son entry point soit découvert. Un plugin
+qui l’utilise dans ses tests déclare `yamcps>=0.5` dans ses dépendances de développement.
 
 | API | Rôle |
 | --- | --- |
