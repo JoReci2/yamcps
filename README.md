@@ -271,26 +271,23 @@ Relancer `client-config` après avoir déplacé ou recréé l’environnement vi
 yamcps connectors list
 yamcps connectors search
 yamcps connectors search media
-yamcps connectors search rag --remote
 ```
 
 `list` affiche les connecteurs installés. Sans connecteur installé, le serveur
 ne peut pas démarrer.
 
-`search` interroge l’index des plugins publiés : identifiant, package, versions de
-yamcps acceptées, version du contrat, statut, description, dépôt et commande
-d’installation. Celle-ci dépend de la source déclarée par l’index : PyPI par
-défaut, ou un index de paquets ou un dépôt Git internes (voir le
-[guide de contribution](CONTRIBUTING.md#index-des-plugins)).
-Chaque mot recherché doit apparaître dans l’identifiant, le nom, la description ou
-les mots-clés ; sans mot, tout l’index est affiché. Le statut vaut `installed`,
-`compatible`, `yamcps mismatch` (version de yamcps hors de la plage du plugin) ou
-`API <n> unsupported` (contrat trop récent : mettre à jour yamcps).
-
-Par défaut, la commande lit l’index livré avec yamcps, sans accès réseau.
-`--remote` télécharge la dernière version de l’index depuis GitHub ; `--index`
-lit un fichier JSON local ou une URL https, par exemple l’index interne d’une
-organisation. Ces deux options s’excluent.
+`search` cherche les plugins `yamcps-*` publiés sur les dépôts de paquets déjà
+configurés pour pip : PyPI par défaut, ou le dépôt interne défini par
+`index-url`/`extra-index-url` dans `pip.conf` ou par `PIP_INDEX_URL`. Aucune
+option propre à yamcps n’est nécessaire : configurer pip suffit, identifiants et
+certificat compris. La commande affiche le package, sa dernière version, les
+versions de yamcps acceptées, la version du contrat, le statut, la description,
+l’index et la commande d’installation. Chaque mot recherché doit apparaître dans
+le nom, la description ou les mots-clés ; sans mot, tous les plugins sont
+affichés. Le statut vaut `installed`, `compatible`, `yamcps mismatch` (version de
+yamcps hors de la plage du plugin), `API <n> unsupported` (contrat trop récent :
+mettre à jour yamcps) ou `unknown` (informations absentes des métadonnées).
+La commande accède au réseau et peut prendre quelques secondes sur PyPI.
 
 ### `doctor`
 
@@ -637,8 +634,7 @@ HTTP reste local par défaut ; toute écoute réseau via `--ip` nécessite un co
 | Sonarr, Radarr, Prowlarr et Seerr | [yamcps-arr](https://github.com/JoReci2/yamcps-arr) |
 | Skills de développement | [yamcps-extras](https://github.com/JoReci2/yamcps-extras) |
 
-Cette liste est aussi disponible dans l’[index des plugins](src/yamcps/plugin-index.json), avec
-les versions de yamcps compatibles, et se consulte avec `yamcps connectors search`.
+Les plugins publiés se recherchent aussi avec `yamcps connectors search`.
 
 ## Développement
 

@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Example connector and skill for Yet Another Model Context Protocole Server"
 readme = "README.md"
 requires-python = ">=3.12"
+keywords = ["yamcps", "yamcps-api-1"]
 license = "MIT"
 dependencies = ["yamcps"]
 

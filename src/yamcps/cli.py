@@ -5,6 +5,7 @@ import logging
 import os
 import shlex
 import sys
+from importlib.metadata import distributions
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -49,13 +50,13 @@ from yamcps.onboarding import (
     initialize_vault,
     requirements_for_configs,
 )
-from yamcps.plugin_index import (
-    DEFAULT_INDEX_URL,
-    PluginIndexError,
-    parse_index,
-    read_index,
-    search,
+from yamcps.plugin_search import (
+    PackageIndex,
+    PluginSearchError,
+    normalize,
+    pip_settings,
 )
+from yamcps.plugin_search import search as search_plugins
 from yamcps.rag.download import ModelDownloadError, download_model
 from yamcps.scaffold import ScaffoldError, create_plugin
 from yamcps.secrets import SecretError, SecretSpec
@@ -269,22 +270,25 @@ def _manage_configs(args: argparse.Namespace) -> None:
 
 
 def _search_plugins(args: argparse.Namespace) -> None:
-    source = DEFAULT_INDEX_URL if args.remote else args.index
+    settings = pip_settings()
+    indexes = [PackageIndex(config, cert=settings.cert) for config in settings.indexes]
+    hosts = ", ".join(index.host for index in indexes)
+    console(sys.stderr).print(f"Searching {hosts}...", style="dim")
     term = " ".join(args.terms)
-    found = search(parse_index(read_index(source)), term)
-    installed = set(discover())
+    found = search_plugins(indexes, term)
+    installed = {normalize(dist.metadata["Name"] or "") for dist in distributions()}
     current = package_version()
     listing(
-        ["Connector", "Package", "yamcps", "API", "Status", "Description", "Repository", "Install"],
+        ["Package", "Version", "yamcps", "API", "Status", "Description", "Index", "Install"],
         [
             [
-                plugin.id,
                 plugin.package,
-                plugin.yamcps,
-                str(plugin.api_version),
+                plugin.version or "-",
+                "-" if plugin.yamcps is None else plugin.yamcps or "any",
+                "-" if plugin.api_version is None else str(plugin.api_version),
                 plugin.status(current, installed),
-                plugin.description,
-                plugin.repository,
+                plugin.summary,
+                plugin.index,
                 plugin.install_command(),
             ]
             for plugin in found
@@ -378,6 +382,6 @@ def main() -> None:
         ClientConfigError,
         HttpSecurityError,
         ScaffoldError,
-        PluginIndexError,
+        PluginSearchError,
     ) as exc:
         parser.exit(2, f"yamcps: {exc}\n")

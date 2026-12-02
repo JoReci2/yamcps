@@ -257,8 +257,8 @@ def _connectors_parser(commands: Any) -> None:
         "connectors",
         "Inspect installed connector plugins",
         epilog=(
-            "examples:\n  yamcps connectors list\n  yamcps connectors search media\n"
-            "  yamcps connectors search rag --remote"
+            "examples:\n  yamcps connectors list\n  yamcps connectors search\n"
+            "  yamcps connectors search media"
         ),
     )
     actions = _commands(connectors, "action", "actions")
@@ -266,11 +266,12 @@ def _connectors_parser(commands: Any) -> None:
     search = _add(
         actions,
         "search",
-        "Search the index of published yamcps plugins",
-        "Search the plugin index by id, package, description and keywords, and show "
-        "whether each plugin is compatible with this yamcps. The index bundled with "
-        "this release is used by default, without network access; --remote downloads "
-        "the latest index instead.",
+        "Search the package indexes configured for pip for yamcps plugins",
+        "List the yamcps-* projects of the indexes pip installs from (index-url and "
+        "extra-index-url from pip's configuration files and PIP_* variables, PyPI "
+        "otherwise), read the metadata of their latest wheel and show whether each "
+        "plugin is compatible with this yamcps. Requires network access to these "
+        "indexes; credentials are read as pip reads them and never displayed.",
     )
     search.add_argument(
         "terms",
@@ -278,17 +279,6 @@ def _connectors_parser(commands: Any) -> None:
         default=[],
         metavar="TERM",
         help="Match plugins containing every TERM; omit to list them all",
-    )
-    source = search.add_mutually_exclusive_group()
-    source.add_argument(
-        "--remote",
-        action="store_true",
-        help="Download the latest index from the main branch of the yamcps repository",
-    )
-    source.add_argument(
-        "--index",
-        metavar="PATH_OR_URL",
-        help="Read the index from this JSON file or https URL",
     )
 
 

@@ -69,6 +69,7 @@ class RenderFilesTest(unittest.TestCase):
         self.assertEqual(project["name"], "yamcps-my-api")
         self.assertEqual(project["dependencies"], [YAMCPS_REQUIREMENT])
         self.assertEqual(YAMCPS_REQUIREMENT, "yamcps>=0.5.0,<0.6")
+        self.assertEqual(project["keywords"], ["yamcps", "yamcps-api-1"])
         self.assertEqual(
             project["entry-points"]["yamcps.connectors"], {"my-api": "yamcps_my_api:MyApiConnector"}
         )

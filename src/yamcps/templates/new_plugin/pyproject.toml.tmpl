@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "yamcps connector ${id}"
 readme = "README.md"
 requires-python = ">=3.12"
+# yamcps-api-N: plugin contract version shown by `yamcps connectors search`.
+keywords = ["yamcps", "yamcps-api-${api_version}"]
 dependencies = ["${requirement}"]
 
 [project.optional-dependencies]

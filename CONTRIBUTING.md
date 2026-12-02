@@ -530,7 +530,7 @@ point et fichiers de skills inclus dans le wheel.
 
 `yamcps new-plugin <id>` génère ce projet autonome dans `yamcps-<id>/` : `pyproject.toml` avec
 entry point, dépendance `yamcps>=0.5.0,<0.6` et configuration Ruff et mypy strict, package
-`yamcps_<id>` avec un connecteur minimal (outil `<id>_status`, `api_version` courant), skill `<id>-use`, tests
+`yamcps_<id>` avec un connecteur minimal (outil `<id>_status`, `api_version` courant et mot-clé `yamcps-api-<n>`), skill `<id>-use`, tests
 `unittest` basés sur `yamcps.testing` (contrat, appel en mémoire et en stdio), README conforme au
 modèle de `yamcps-extras` et `.gitignore`. La commande refuse un dossier existant. Les gabarits
 vivent dans `src/yamcps/templates/new_plugin` et sont rendus par `yamcps.scaffold` ;
@@ -977,58 +977,42 @@ Après 1.0, un plugin qui déclare une version prise en charge peut donc borner 
 (`yamcps>=1.2,<2`) au lieu de la mineure suivante. Avant 1.0, garder la borne haute sur la mineure
 suivante comme décrit plus haut.
 
-### Index des plugins
+### Recherche des plugins publiés
 
-`src/yamcps/plugin-index.json` recense les plugins publiés et alimente
-`yamcps connectors search`. La copie livrée avec yamcps est lue par défaut, sans réseau ;
-`--remote` télécharge explicitement la version de la branche `main`
-(`https://raw.githubusercontent.com/JoReci2/yamcps/main/src/yamcps/plugin-index.json`) et
-`--index` lit un fichier local ou une URL https. Aucun accès réseau n’a lieu à l’import ni
-sans l’une de ces options ; les tests remplacent l’ouverture d’URL et n’accèdent jamais au réseau.
+`yamcps connectors search` ne s’appuie sur aucun index maintenu à la main : il interroge les
+dépôts de paquets déjà configurés pour pip, ceux depuis lesquels `pip install` installerait le
+plugin. `src/yamcps/plugin_search.py` :
 
-```json
-{
-  "format": 1,
-  "plugins": [
-    {
-      "id": "arr",
-      "package": "yamcps-arr",
-      "description": "Unified Sonarr, Radarr, Prowlarr and Seerr connector",
-      "repository": "https://github.com/JoReci2/yamcps-arr",
-      "yamcps": ">=0.4.0,<0.5",
-      "api_version": 1,
-      "keywords": ["sonarr", "radarr"],
-      "install": {"source": "pypi"}
-    }
-  ]
-}
-```
+1. lit la configuration avec `python -m pip config list` (fichiers `pip.conf`/`pip.ini` et
+   variables `PIP_*`, avec la même priorité que pip : environnement, section `[install]`, puis
+   `[global]`) : `index-url`, chaque `extra-index-url` et `cert`. Sans pip, seules
+   `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL` et `PIP_CERT` sont lues ; sans configuration, PyPI ;
+2. liste les projets `yamcps-*` de chaque index via l’API Simple (JSON PEP 691, ou HTML PEP 503
+   pour les dépôts internes plus anciens) ;
+3. lit les métadonnées du dernier wheel final non retiré (fichier `.metadata`, PEP 658/714) :
+   `Summary`, `Keywords`, `Project-URL` et la plage de yamcps de `Requires-Dist`.
 
-`install` indique d’où pip installe le plugin ; `yamcps connectors search` affiche la commande
-correspondante dans la colonne `Install` :
+Un projet présent sur plusieurs index est décrit depuis le premier, dans l’ordre de pip. Les
+identifiants d’un index (`https://user:token@hôte/simple`, ou `~/.netrc`) ne sont envoyés qu’à
+l’hôte de cet index et ne sont jamais affichés ; `cert` remplace le magasin de certificats pour
+les dépôts internes. Les index doivent être en https. La commande d’installation affichée est
+toujours `pip install yamcps-<nom>` : pip résout le paquet depuis les mêmes index.
 
-| `install` | Commande affichée |
-| --- | --- |
-| absent ou `{"source": "pypi"}` | `pip install yamcps-arr` |
-| `{"source": "index", "url": "https://pypi.interne.example/simple"}` | `pip install --index-url https://pypi.interne.example/simple yamcps-arr` |
-| `{"source": "git", "url": "https://git.interne.example/equipe/yamcps-arr.git", "ref": "v1.2.0"}` | `pip install 'yamcps-arr @ git+https://git.interne.example/equipe/yamcps-arr.git@v1.2.0'` |
+Pour qu’un plugin soit trouvé avec toutes ses informations :
 
-Un objet `install` au premier niveau du document fixe la source par défaut de toutes les entrées
-(par exemple un index interne qui ne recense que des plugins maison) ; l’`install` d’une entrée
-le remplace. Les URL doivent être en https et ne jamais contenir d’identifiants : configurer
-l’authentification dans pip (`pip.conf`, `.netrc` ou trousseau). Un index interne remplace PyPI
-(`--index-url`) pour éviter qu’un paquet public homonyme soit installé à la place ; il doit donc
-aussi servir yamcps et les dépendances du plugin, en général comme proxy de PyPI. `ref` (tag,
-branche ou commit) est facultatif et réservé à `git`. Une organisation peut maintenir son propre
-index et l’interroger avec `yamcps connectors search --index https://…/plugin-index.json`.
+- publier un wheel nommé `yamcps-<id>` (PyPI ou dépôt interne exposant les métadonnées séparées,
+  ce que font PyPI, devpi, Artifactory, Nexus et GitLab récents) ;
+- déclarer `yamcps` dans `dependencies`, avec sa plage de versions ;
+- ajouter le mot-clé `yamcps-api-<n>` (par exemple `keywords = ["yamcps", "yamcps-api-1"]`) :
+  c’est la seule façon d’afficher la version du contrat sans installer le plugin. Il doit
+  correspondre à l’attribut `api_version` de la classe ; `yamcps new-plugin` génère les deux.
 
-`yamcps` reprend la plage de la dernière version publiée du plugin, limitée à des comparaisons
-numériques séparées par des virgules (`>=`, `<=`, `==`, `!=`, `>`, `<`). `keywords` est
-facultatif ; les clés inconnues sont ignorées et un `format` plus récent demande de mettre à jour
-yamcps. Pour référencer un plugin ou mettre à jour ses bornes, ouvrir une pull request modifiant
-ce fichier ; `tests/test_plugin_index.py` valide l’index livré. Le statut affiché par la commande
-vaut `installed`, `compatible`, `yamcps mismatch` (version installée hors plage),
-`API <n> unsupported` ou `unknown` (version de yamcps non numérique).
+Le statut affiché vaut `installed`, `compatible`, `yamcps mismatch` (version de yamcps hors de
+la plage du plugin), `API <n> unsupported` ou `unknown` (métadonnées absentes, plage non
+numérique comme `==0.5.*`, ou version de yamcps non numérique). La liste complète de PyPI pèse
+plusieurs dizaines de Mo : la commande prend quelques secondes et n’est jamais appelée au
+démarrage ni à l’import. Les tests (`tests/test_plugin_search.py`) remplacent l’ouverture d’URL
+et l’appel à pip, et n’accèdent jamais au réseau.
 
 ## Recherche documentaire et RAG local
 
