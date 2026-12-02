@@ -79,7 +79,7 @@ dans le `README.md`. Ne pas les réintroduire dans ce dépôt.
   les chemins par défaut et la commande `yamcps secrets set --connector <nom>`.
 - Préserver le coffre AES-256-GCM, sa clé aléatoire séparée et les saisies masquées.
   Ne jamais exposer les secrets dans les outils MCP, arguments CLI ou logs.
-  `yamcps client-config` ne lit pas le coffre : il indique son emplacement et
+  `yamcps client` ne lit pas le coffre : il indique son emplacement et
   n’écrit dans le JSON qu’un emplacement réservé ou une saisie masquée du client.
   Ne pas présenter yamcps comme un produit qualifié ou certifié ANSSI.
 - Les plugins sont du code de confiance ; ne pas ajouter d’appels réseau à l’import.

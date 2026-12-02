@@ -26,7 +26,7 @@ ROOT_EXAMPLES = """examples:
   yamcps serve
   yamcps secrets rotate-token
   yamcps serve --transport http --port 8000
-  yamcps client-config --format vscode
+  yamcps client --format vscode
   yamcps doctor
   yamcps new-plugin my-api
 
@@ -438,14 +438,14 @@ def _models_parser(commands: Any) -> None:
 def _client_config_parser(commands: Any) -> None:
     client = _add(
         commands,
-        "client-config",
+        "client",
         "Print the MCP client configuration for this installation",
         "Print a ready-to-paste MCP client configuration on stdout, using the absolute "
         "path of this installation. The HTTP Bearer token is never printed.",
         epilog=(
-            "examples:\n  yamcps client-config\n"
-            "  yamcps client-config --format vscode --connector my-api\n"
-            "  yamcps client-config --transport http --port 8000"
+            "examples:\n  yamcps client\n"
+            "  yamcps client --format vscode --connector my-api\n"
+            "  yamcps client --transport http --port 8000"
         ),
     )
     _http_options(client, "Set the HTTP address clients reach")

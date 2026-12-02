@@ -378,7 +378,7 @@ def main() -> None:
                 download_model(args.repo_id, revision=args.revision, destination=args.destination)
             )
             return
-        if args.command == "client-config":
+        if args.command == "client":
             _client_config(args)
             return
         if args.command == "doctor":

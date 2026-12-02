@@ -42,7 +42,7 @@ class CommandLineHelpTest(unittest.TestCase):
             "yamcps secrets rotate-token",
             "yamcps configs edit",
             "yamcps models download",
-            "yamcps client-config",
+            "yamcps client",
             "yamcps doctor",
             "yamcps new-plugin",
         ):

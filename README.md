@@ -42,7 +42,7 @@ ressources et prompts à votre assistant via une interface MCP commune.
 - Transports stdio et Streamable HTTP : loopback par défaut, authentification Bearer obligatoire,
   contrôle de l’en-tête `Origin` et écoute sur toutes les interfaces seulement avec `--allow-remote`.
 - Diagnostic de l’installation (`yamcps doctor`), génération de la configuration des clients MCP
-  (`yamcps client-config`) et rotation du token HTTP (`yamcps secrets rotate-token`).
+  (`yamcps client`) et rotation du token HTTP (`yamcps secrets rotate-token`).
 - Génération d’un squelette de plugin prêt à tester (`yamcps new-plugin`).
 
 ## Quickstart
@@ -87,8 +87,8 @@ Générer ensuite la configuration du client MCP, avec le chemin absolu de cet
 environnement déjà renseigné :
 
 ```sh
-yamcps client-config                   # Claude Desktop, Cursor… (mcpServers)
-yamcps client-config --format vscode   # VS Code (.vscode/mcp.json)
+yamcps client                   # Claude Desktop, Cursor… (mcpServers)
+yamcps client --format vscode   # VS Code (.vscode/mcp.json)
 ```
 
 Coller le JSON affiché dans le fichier de configuration du client, puis redémarrer
@@ -98,7 +98,7 @@ le client. Pour HTTP et les autres options, voir ci-dessous.
 
 ### Stdio
 
-Le client MCP lance lui-même le serveur. `yamcps client-config` affiche une
+Le client MCP lance lui-même le serveur. `yamcps client` affiche une
 configuration prête à coller, avec le chemin absolu de l’exécutable `yamcps`
 de l’environnement courant (ou, à défaut, de son Python suivi de `-m yamcps`).
 Sous Windows, les barres obliques inverses sont déjà échappées pour JSON.
@@ -150,8 +150,8 @@ Le token n’est jamais un argument CLI ni un paramètre JSON. Le nom
 Générer la configuration du client et la commande de démarrage du serveur :
 
 ```sh
-yamcps client-config --transport http --port 8000
-yamcps client-config --transport http --format vscode
+yamcps client --transport http --port 8000
+yamcps client --transport http --format vscode
 ```
 
 Le JSON est affiché sur stdout ; la commande de démarrage, l’emplacement du coffre
@@ -245,12 +245,12 @@ pour désactiver les couleurs. Les sorties redirigées ne contiennent pas de cod
 couleur : `connectors list` garde une ligne par connecteur (nom, entry point,
 version de l’API et versions de yamcps compatibles séparés par une tabulation) et `secrets list` conserve un nom par ligne.
 
-### `client-config`
+### `client`
 
 ```sh
-yamcps client-config
-yamcps client-config --format vscode --connector my-api
-yamcps client-config --transport http --ip 127.0.0.1 --port 8000
+yamcps client
+yamcps client --format vscode --connector my-api
+yamcps client --transport http --ip 127.0.0.1 --port 8000
 ```
 
 | Option | Rôle |
@@ -264,7 +264,7 @@ yamcps client-config --transport http --ip 127.0.0.1 --port 8000
 | `--vault` et `--key-file` | Coffre et clé, reportés ensemble en chemins absolus |
 
 La commande ne lit ni le coffre ni la configuration et ne démarre pas le serveur.
-Relancer `client-config` après avoir déplacé ou recréé l’environnement virtuel.
+Relancer `client` après avoir déplacé ou recréé l’environnement virtuel.
 
 ### `connectors`
 
