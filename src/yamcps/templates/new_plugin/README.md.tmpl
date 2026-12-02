@@ -1,0 +1,58 @@
+# yamcps-${id}
+
+## Description
+
+Connecteur yamcps `${id}` généré par `yamcps new-plugin`. Il expose un outil de
+statut local et un skill d'utilisation ; remplacer cette description par le rôle et
+le périmètre réels du plugin.
+
+## Quickstart
+
+Prérequis : Python 3.12 ou supérieur.
+
+Depuis la racine du projet autonome du plugin, créer le `.venv` s’il est absent,
+puis utiliser explicitement ses exécutables :
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
+.venv/bin/yamcps connectors list
+.venv/bin/yamcps serve --connector ${id}
+```
+
+Valider le plugin avant chaque livraison :
+
+```sh
+.venv/bin/python -m unittest discover -s tests -p 'test_*.py'
+.venv/bin/python -m ruff format --check src tests
+.venv/bin/python -m ruff check src tests
+.venv/bin/python -m mypy src tests
+.venv/bin/python -m build
+```
+
+Demander à l'assistant de vérifier que le connecteur `${id}` répond : il appelle
+`${prefix}_status`, qui renvoie `ready`.
+
+## Outils
+
+| Outil | Description |
+| --- | --- |
+| `${prefix}_status` | Indique la disponibilité locale, sans contacter de service externe. |
+
+## Skills
+
+| Skill | Description |
+| --- | --- |
+| [`${id}-use`](src/${module}/skills/${id}-use/SKILL.md) | Vérifier la disponibilité du connecteur avec son outil de statut local. |
+
+## Variable de configuration
+
+| Variable | Nom du champ | Description | Obligatoire | Valeur par défaut |
+| --- | --- | --- | --- | --- |
+| Aucune | — | — | — | — |
+
+## Secret
+
+| Secret | Nom du champ | Description | Obligatoire |
+| --- | --- | --- | --- |
+| Aucun | — | — | — |

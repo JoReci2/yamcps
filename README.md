@@ -43,6 +43,7 @@ ressources et prompts à votre assistant via une interface MCP commune.
   contrôle de l’en-tête `Origin` et écoute sur toutes les interfaces seulement avec `--allow-remote`.
 - Diagnostic de l’installation (`yamcps doctor`), génération de la configuration des clients MCP
   (`yamcps client-config`) et rotation du token HTTP (`yamcps secrets rotate-token`).
+- Génération d’un squelette de plugin prêt à tester (`yamcps new-plugin`).
 
 ## Quickstart
 
@@ -503,6 +504,21 @@ télécharge aucun modèle au démarrage.
 Pour un transfert hors ligne, télécharger le modèle sur une machine connectée,
 puis copier son dossier vers la machine du serveur. Installer aussi `yamcps[rag]`
 sur cette machine et configurer le plugin avec le nouveau chemin local.
+
+### `new-plugin`
+
+```sh
+yamcps new-plugin my-api
+yamcps new-plugin my-api --directory ~/projets
+```
+
+Créer le projet autonome `yamcps-my-api` d’un nouveau connecteur : `pyproject.toml`
+Hatchling avec son entry point et la dépendance `yamcps>=0.5.0,<0.6`, package
+`yamcps_my_api` avec un outil `my_api_status` et un skill `my-api-use`, tests basés
+sur `yamcps.testing` et README. Le nom est l’identifiant du connecteur, en kebab-case
+et sans le préfixe `yamcps-`. Un dossier existant n’est jamais écrasé (code 2). La
+commande affiche ensuite les étapes d’installation et de test du projet ; le guide de
+contribution détaille les contrats à respecter pour le faire évoluer.
 
 ### `serve`
 

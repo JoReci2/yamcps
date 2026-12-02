@@ -1,0 +1,41 @@
+"""yamcps connector ${id}: a local status tool and a bundled usage skill."""
+
+import logging
+from collections.abc import Iterable
+from pathlib import Path
+
+from mcp.server import MCPServer
+from mcp.types import ToolAnnotations
+
+logger = logging.getLogger("yamcps.connectors.${id}")
+
+
+class ${class_name}:
+    """Expose a local status tool and a bundled usage skill."""
+
+    id = "${id}"
+
+    def skill_roots(self) -> Iterable[Path]:
+        """Return the installed skill directories.
+
+        Returns:
+            Bundled roots, independent of the current working directory.
+        """
+        return [Path(__file__).parent / "skills" / "${id}-use"]
+
+    def register(self, server: MCPServer) -> None:
+        """Register the MCP tools of this connector.
+
+        Args:
+            server: Server receiving this connector's handlers.
+        """
+
+        @server.tool(
+            annotations=ToolAnnotations(
+                read_only_hint=True, destructive_hint=False, idempotent_hint=True
+            )
+        )
+        async def ${prefix}_status() -> str:
+            """Report readiness without contacting an external service."""
+            logger.debug("Reporting local readiness")
+            return "ready"

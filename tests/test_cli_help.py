@@ -41,6 +41,7 @@ class CommandLineHelpTest(unittest.TestCase):
             "yamcps models download",
             "yamcps client-config",
             "yamcps doctor",
+            "yamcps new-plugin",
         ):
             self.assertIn(command, commands)
 

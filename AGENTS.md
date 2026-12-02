@@ -11,6 +11,8 @@ et pour le workflow de contribution ; lire `README.md` pour le comportement util
 - `src/yamcps` : cœur, CLI, découverte des plugins, registre et catalogue de skills.
 - `src/yamcps/testing` : kit de test public pour les auteurs de plugins ; API stable, documentée
   dans `CONTRIBUTING.md`, jamais importée par le serveur.
+- `src/yamcps/scaffold.py` et `src/yamcps/templates/new_plugin` : `yamcps new-plugin`. Le plugin
+  généré doit passer Ruff, mypy strict et ses tests (`tests/test_new_plugin.py`).
 - `plugins/yamcps-demo` : exemple de distribution autonome et skill embarqué.
 - `plugins/yamcps-demo-rag` : démo autonome du contrat de backend RAG extensible.
 - `plugins/yamcps-demo-secrets` : démo du coffre interactif, token et Basic Auth sans API externe.

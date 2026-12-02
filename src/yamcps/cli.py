@@ -50,6 +50,7 @@ from yamcps.onboarding import (
     requirements_for_configs,
 )
 from yamcps.rag.download import ModelDownloadError, download_model
+from yamcps.scaffold import ScaffoldError, create_plugin
 from yamcps.secrets import SecretError, SecretSpec
 from yamcps.server import create_server
 from yamcps.terminal import console, listing
@@ -260,6 +261,16 @@ def _manage_configs(args: argparse.Namespace) -> None:
         configure_configs(load([args.connector])[0], store, name=args.name)
 
 
+def _new_plugin(args: argparse.Namespace) -> None:
+    target = create_plugin(args.name, args.directory.expanduser())
+    print(f"Created {target}")
+    print("Next steps:")
+    print(f"  cd {shlex.quote(str(target))}")
+    print("  python3 -m venv .venv")
+    print("  .venv/bin/python -m pip install -e '.[dev]'")
+    print("  .venv/bin/python -m unittest discover -s tests -p 'test_*.py'")
+
+
 def main() -> None:
     """Parse CLI commands and start the server or manage an encrypted vault."""
     parser = build_parser()
@@ -293,6 +304,9 @@ def main() -> None:
         if args.command == "secrets":
             _manage_secrets(args)
             return
+        if args.command == "new-plugin":
+            _new_plugin(args)
+            return
         if not 1 <= args.port <= 65535:
             parser.error("--port must be between 1 and 65535")
         _check_exposure(args)
@@ -323,5 +337,6 @@ def main() -> None:
         EditorError,
         ClientConfigError,
         HttpSecurityError,
+        ScaffoldError,
     ) as exc:
         parser.exit(2, f"yamcps: {exc}\n")
