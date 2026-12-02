@@ -8,7 +8,16 @@
       "repository": "https://github.com/JoReci2/yamcps-arr",
       "yamcps": ">=0.4.0,<0.5",
       "api_version": 1,
-      "keywords": ["sonarr", "radarr", "prowlarr", "seerr", "media"]
+      "keywords": [
+        "sonarr",
+        "radarr",
+        "prowlarr",
+        "seerr",
+        "media"
+      ],
+      "install": {
+        "source": "pypi"
+      }
     },
     {
       "id": "docs",
@@ -17,7 +26,18 @@
       "repository": "https://github.com/JoReci2/yamcps-docs",
       "yamcps": ">=0.3.0,<0.4",
       "api_version": 1,
-      "keywords": ["rag", "documents", "pdf", "docx", "xlsx", "pptx", "search"]
+      "keywords": [
+        "rag",
+        "documents",
+        "pdf",
+        "docx",
+        "xlsx",
+        "pptx",
+        "search"
+      ],
+      "install": {
+        "source": "pypi"
+      }
     },
     {
       "id": "extras",
@@ -26,7 +46,15 @@
       "repository": "https://github.com/JoReci2/yamcps-extras",
       "yamcps": ">=0.4.0,<0.6",
       "api_version": 1,
-      "keywords": ["skills", "development", "plugin", "template"]
+      "keywords": [
+        "skills",
+        "development",
+        "plugin",
+        "template"
+      ],
+      "install": {
+        "source": "pypi"
+      }
     }
   ]
 }

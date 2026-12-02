@@ -15,10 +15,12 @@ from yamcps.plugin_index import (
     DEFAULT_INDEX_URL,
     MAX_INDEX_BYTES,
     IndexedPlugin,
+    InstallSource,
     PluginIndexError,
     bundled_index,
     fetch_index,
     parse_index,
+    parse_install,
     parse_requirement,
     read_index,
     search,
@@ -131,6 +133,75 @@ class ParseTests(unittest.TestCase):
                     parse_index(text)
 
 
+class InstallSourceTests(unittest.TestCase):
+    def test_default_is_pypi(self) -> None:
+        plugin = parse_index(document(entry()))[0]
+        self.assertEqual(plugin.install, InstallSource())
+        self.assertEqual(plugin.install_command(), "pip install yamcps-my-api")
+
+    def test_internal_index(self) -> None:
+        install = {"source": "index", "url": "https://pypi.corp.example/simple"}
+        plugin = parse_index(document(entry(install=install)))[0]
+        self.assertEqual(
+            plugin.install_command(),
+            "pip install --index-url https://pypi.corp.example/simple yamcps-my-api",
+        )
+
+    def test_git_repository_with_and_without_ref(self) -> None:
+        url = "https://git.corp.example/team/yamcps-my-api.git"
+        tagged = parse_install({"source": "git", "url": url, "ref": "v1.2.0"})
+        self.assertEqual(
+            tagged.command("yamcps-my-api"),
+            f"pip install 'yamcps-my-api @ git+{url}@v1.2.0'",
+        )
+        self.assertEqual(
+            parse_install({"source": "git", "url": url}).command("yamcps-my-api"),
+            f"pip install 'yamcps-my-api @ git+{url}'",
+        )
+
+    def test_top_level_default_and_entry_override(self) -> None:
+        text = json.dumps(
+            {
+                "format": 1,
+                "install": {"source": "index", "url": "https://pypi.corp.example/simple"},
+                "plugins": [entry(), entry(id="public", install={"source": "pypi"})],
+            }
+        )
+        sources = {plugin.id: plugin.install.source for plugin in parse_index(text)}
+        self.assertEqual(sources, {"my-api": "index", "public": "pypi"})
+
+    def test_url_with_shell_characters_is_quoted(self) -> None:
+        install = parse_install({"source": "index", "url": "https://corp.example/simple?a=1&b=2"})
+        self.assertIn("'https://corp.example/simple?a=1&b=2'", install.command("yamcps-x"))
+
+    def test_invalid_sources(self) -> None:
+        cases = {
+            "x": "install must be an object",
+            json.dumps({"source": "conda"}): "source must be one of pypi, index, git",
+            json.dumps({"source": "index"}): "url must be a non-empty string",
+            json.dumps({"source": "index", "url": "http://corp.example"}): "https URL",
+            json.dumps({"source": "git", "url": "https://"}): "https URL",
+            json.dumps({"source": "git", "url": "https://user:token@corp.example/r.git"}): (
+                "must not contain credentials"
+            ),
+            json.dumps({"source": "git", "url": "https://corp.example/r.git", "ref": "-x"}): (
+                "ref must be"
+            ),
+            json.dumps({"source": "git", "url": "https://corp.example/r.git", "ref": 3}): (
+                "ref must be"
+            ),
+        }
+        for raw, message in cases.items():
+            value = raw if raw == "x" else json.loads(raw)
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(PluginIndexError, message):
+                    parse_install(value)
+
+    def test_invalid_entry_source_names_the_plugin(self) -> None:
+        with self.assertRaisesRegex(PluginIndexError, "plugin #1: install: source"):
+            parse_index(document(entry(install={"source": "ftp"})))
+
+
 class SearchAndStatusTests(unittest.TestCase):
     def setUp(self) -> None:
         self.plugins = parse_index(
@@ -240,6 +311,7 @@ class SearchCommandTests(unittest.TestCase):
             with patch("yamcps.cli.package_version", return_value="0.5.0"):
                 output, _ = self.run_cli("connectors", "search", "--index", str(path))
         self.assertIn("\tinstalled\t", output.splitlines()[1])
+        self.assertTrue(output.splitlines()[1].endswith("\tpip install yamcps-demo"))
 
     def test_remote_search_uses_the_default_url(self) -> None:
         with patch("yamcps.cli.read_index", return_value=document(entry())) as read:

@@ -277,8 +277,11 @@ yamcps connectors search rag --remote
 `list` affiche les connecteurs installés. Sans connecteur installé, le serveur
 ne peut pas démarrer.
 
-`search` interroge l’index des plugins publiés : identifiant, package à installer,
-versions de yamcps acceptées, version du contrat, statut, description et dépôt.
+`search` interroge l’index des plugins publiés : identifiant, package, versions de
+yamcps acceptées, version du contrat, statut, description, dépôt et commande
+d’installation. Celle-ci dépend de la source déclarée par l’index : PyPI par
+défaut, ou un index de paquets ou un dépôt Git internes (voir le
+[guide de contribution](CONTRIBUTING.md#index-des-plugins)).
 Chaque mot recherché doit apparaître dans l’identifiant, le nom, la description ou
 les mots-clés ; sans mot, tout l’index est affiché. Le statut vaut `installed`,
 `compatible`, `yamcps mismatch` (version de yamcps hors de la plage du plugin) ou
@@ -286,7 +289,8 @@ les mots-clés ; sans mot, tout l’index est affiché. Le statut vaut `installe
 
 Par défaut, la commande lit l’index livré avec yamcps, sans accès réseau.
 `--remote` télécharge la dernière version de l’index depuis GitHub ; `--index`
-lit un fichier JSON local ou une URL https. Ces deux options s’excluent.
+lit un fichier JSON local ou une URL https, par exemple l’index interne d’une
+organisation. Ces deux options s’excluent.
 
 ### `doctor`
 

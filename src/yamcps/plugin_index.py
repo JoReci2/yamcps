@@ -8,6 +8,7 @@ from the network only when the caller asks for it explicitly.
 
 import json
 import re
+import shlex
 import urllib.request
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -33,11 +34,96 @@ _ID_PATTERN = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 _PACKAGE_PATTERN = re.compile(r"yamcps-[a-z0-9]+(?:-[a-z0-9]+)*")
 _CLAUSE_PATTERN = re.compile(r"(>=|<=|==|!=|>|<)(\d+(?:\.\d+)*)")
 _RELEASE_PATTERN = re.compile(r"\d+(?:\.\d+)*")
+_REF_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
 _FIELDS = ("id", "package", "description", "repository", "yamcps", "api_version")
 
 
 class PluginIndexError(Exception):
     """The plugin index cannot be read or does not follow its format."""
+
+
+INSTALL_SOURCES = ("pypi", "index", "git")
+"""Kinds of installation source an index entry can declare."""
+
+
+@dataclass(frozen=True)
+class InstallSource:
+    """Where pip installs a plugin from.
+
+    Attributes:
+        source: ``pypi`` (public PyPI), ``index`` (internal package index, such as
+            devpi, Artifactory or Nexus) or ``git`` (internal or public repository).
+        url: HTTPS address of the package index (``index``) or repository (``git``);
+            empty for ``pypi``.
+        ref: Optional tag, branch or commit for ``git``.
+    """
+
+    source: str = "pypi"
+    url: str = ""
+    ref: str = ""
+
+    def command(self, package: str) -> str:
+        """Build the pip command that installs a package from this source.
+
+        An internal index replaces PyPI (``--index-url``) so that a public package
+        with the same name cannot be picked instead; it must also serve yamcps and
+        the plugin's dependencies, typically as a PyPI proxy.
+
+        Args:
+            package: Distribution name, such as ``yamcps-arr``.
+
+        Returns:
+            A shell-quoted command line.
+        """
+        if self.source == "index":
+            return f"pip install --index-url {shlex.quote(self.url)} {package}"
+        if self.source == "git":
+            suffix = f"@{self.ref}" if self.ref else ""
+            return "pip install " + shlex.quote(f"{package} @ git+{self.url}{suffix}")
+        return f"pip install {package}"
+
+
+def _https_url(value: Any, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise PluginIndexError(f"{where}: url must be a non-empty string")
+    parts = urlsplit(value.strip())
+    if parts.scheme != "https" or not parts.hostname:
+        raise PluginIndexError(f"{where}: url must be an https URL")
+    if parts.username is not None or parts.password is not None:
+        raise PluginIndexError(
+            f"{where}: url must not contain credentials; configure them in pip instead"
+        )
+    return value.strip()
+
+
+def parse_install(value: Any, where: str = "install") -> InstallSource:
+    """Validate an ``install`` object of the index.
+
+    Args:
+        value: Mapping such as ``{"source": "index", "url": "https://..."}``.
+        where: Location used in error messages.
+
+    Returns:
+        The installation source.
+
+    Raises:
+        PluginIndexError: Unknown source, missing or non-HTTPS URL, URL with
+            credentials, or invalid ``ref``.
+    """
+    if not isinstance(value, dict):
+        raise PluginIndexError(f"{where} must be an object")
+    source = value.get("source", "pypi")
+    if source not in INSTALL_SOURCES:
+        raise PluginIndexError(f"{where}: source must be one of {', '.join(INSTALL_SOURCES)}")
+    if source == "pypi":
+        return InstallSource()
+    url = _https_url(value.get("url"), where)
+    ref = value.get("ref", "")
+    if source == "index" or ref == "":
+        return InstallSource(source, url)
+    if not isinstance(ref, str) or not _REF_PATTERN.fullmatch(ref):
+        raise PluginIndexError(f"{where}: ref must be a tag, branch or commit name")
+    return InstallSource(source, url, ref)
 
 
 Opener = Callable[..., BinaryIO]
@@ -127,6 +213,7 @@ class IndexedPlugin:
         yamcps: yamcps versions accepted by the latest plugin release.
         api_version: Connector contract version implemented by the plugin.
         keywords: Extra search terms.
+        install: Installation source, PyPI unless the index says otherwise.
     """
 
     id: str
@@ -136,6 +223,15 @@ class IndexedPlugin:
     yamcps: str
     api_version: int
     keywords: tuple[str, ...] = ()
+    install: InstallSource = InstallSource()
+
+    def install_command(self) -> str:
+        """Return the pip command that installs this plugin.
+
+        Returns:
+            A shell-quoted command line.
+        """
+        return self.install.command(self.package)
 
     def matches(self, term: str) -> bool:
         """Match a case-insensitive term against names, description and keywords.
@@ -179,7 +275,7 @@ def _text(entry: dict[str, Any], key: str, position: int) -> str:
     return value.strip()
 
 
-def _plugin(entry: Any, position: int) -> IndexedPlugin:
+def _plugin(entry: Any, position: int, default: InstallSource) -> IndexedPlugin:
     if not isinstance(entry, dict):
         raise PluginIndexError(f"plugin #{position} must be an object")
     missing = [key for key in _FIELDS if key not in entry]
@@ -202,7 +298,13 @@ def _plugin(entry: Any, position: int) -> IndexedPlugin:
     keywords = entry.get("keywords", [])
     if not isinstance(keywords, list) or not all(isinstance(word, str) for word in keywords):
         raise PluginIndexError(f"plugin #{position}: keywords must be a list of strings")
+    install = (
+        parse_install(entry["install"], f"plugin #{position}: install")
+        if "install" in entry
+        else default
+    )
     return IndexedPlugin(
+        install=install,
         id=identifier,
         package=package,
         description=_text(entry, "description", position),
@@ -216,7 +318,9 @@ def _plugin(entry: Any, position: int) -> IndexedPlugin:
 def parse_index(text: str) -> list[IndexedPlugin]:
     """Validate an index document.
 
-    Unknown keys are ignored so that newer indexes stay readable.
+    Unknown keys are ignored so that newer indexes stay readable. A top-level
+    ``install`` object sets the default source of every plugin, which an entry's
+    own ``install`` overrides; without either, plugins come from PyPI.
 
     Args:
         text: JSON document with ``format`` and ``plugins`` keys.
@@ -239,7 +343,10 @@ def parse_index(text: str) -> list[IndexedPlugin]:
         raise PluginIndexError("'format' must be a positive integer")
     if form > INDEX_FORMAT:
         raise PluginIndexError(f"index format {form} requires a newer yamcps; upgrade yamcps")
-    plugins = [_plugin(entry, position) for position, entry in enumerate(document["plugins"], 1)]
+    default = parse_install(document["install"]) if "install" in document else InstallSource()
+    plugins = [
+        _plugin(entry, position, default) for position, entry in enumerate(document["plugins"], 1)
+    ]
     identifiers = [plugin.id for plugin in plugins]
     duplicates = sorted({name for name in identifiers if identifiers.count(name) > 1})
     if duplicates:

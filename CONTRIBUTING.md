@@ -997,11 +997,30 @@ sans l’une de ces options ; les tests remplacent l’ouverture d’URL et n’
       "repository": "https://github.com/JoReci2/yamcps-arr",
       "yamcps": ">=0.4.0,<0.5",
       "api_version": 1,
-      "keywords": ["sonarr", "radarr"]
+      "keywords": ["sonarr", "radarr"],
+      "install": {"source": "pypi"}
     }
   ]
 }
 ```
+
+`install` indique d’où pip installe le plugin ; `yamcps connectors search` affiche la commande
+correspondante dans la colonne `Install` :
+
+| `install` | Commande affichée |
+| --- | --- |
+| absent ou `{"source": "pypi"}` | `pip install yamcps-arr` |
+| `{"source": "index", "url": "https://pypi.interne.example/simple"}` | `pip install --index-url https://pypi.interne.example/simple yamcps-arr` |
+| `{"source": "git", "url": "https://git.interne.example/equipe/yamcps-arr.git", "ref": "v1.2.0"}` | `pip install 'yamcps-arr @ git+https://git.interne.example/equipe/yamcps-arr.git@v1.2.0'` |
+
+Un objet `install` au premier niveau du document fixe la source par défaut de toutes les entrées
+(par exemple un index interne qui ne recense que des plugins maison) ; l’`install` d’une entrée
+le remplace. Les URL doivent être en https et ne jamais contenir d’identifiants : configurer
+l’authentification dans pip (`pip.conf`, `.netrc` ou trousseau). Un index interne remplace PyPI
+(`--index-url`) pour éviter qu’un paquet public homonyme soit installé à la place ; il doit donc
+aussi servir yamcps et les dépendances du plugin, en général comme proxy de PyPI. `ref` (tag,
+branche ou commit) est facultatif et réservé à `git`. Une organisation peut maintenir son propre
+index et l’interroger avec `yamcps connectors search --index https://…/plugin-index.json`.
 
 `yamcps` reprend la plage de la dernière version publiée du plugin, limitée à des comparaisons
 numériques séparées par des virgules (`>=`, `<=`, `==`, `!=`, `>`, `<`). `keywords` est

@@ -275,7 +275,7 @@ def _search_plugins(args: argparse.Namespace) -> None:
     installed = set(discover())
     current = package_version()
     listing(
-        ["Connector", "Package", "yamcps", "API", "Status", "Description", "Repository"],
+        ["Connector", "Package", "yamcps", "API", "Status", "Description", "Repository", "Install"],
         [
             [
                 plugin.id,
@@ -285,6 +285,7 @@ def _search_plugins(args: argparse.Namespace) -> None:
                 plugin.status(current, installed),
                 plugin.description,
                 plugin.repository,
+                plugin.install_command(),
             ]
             for plugin in found
         ],
