@@ -256,22 +256,45 @@ def _connectors_parser(commands: Any) -> None:
         commands,
         "connectors",
         "Inspect installed connector plugins",
-        epilog=(
-            "examples:\n  yamcps connectors list\n  yamcps connectors search\n"
-            "  yamcps connectors search media"
-        ),
+        epilog="examples:\n  yamcps connectors list",
     )
     actions = _commands(connectors, "action", "actions")
     _add(actions, "list", "List installed connectors and their entry points")
+
+
+def _plugin_names(parser: argparse.ArgumentParser, verb: str) -> None:
+    parser.add_argument(
+        "names",
+        nargs="+",
+        metavar="NAME",
+        help=f"{verb} this plugin, as an id (arr) or a package name (yamcps-arr)",
+    )
+
+
+def _plugin_parser(commands: Any) -> None:
+    plugin = _add(
+        commands,
+        "plugin",
+        "Search, install and uninstall yamcps-* plugins with pip",
+        "Find, install and remove connector plugins on the package indexes configured "
+        "for pip (index-url and extra-index-url from pip's configuration files and "
+        "PIP_* variables, PyPI otherwise). Restart the server afterwards.",
+        aliases=["plugins"],
+        epilog=(
+            "examples:\n  yamcps plugin search\n  yamcps plugin search media\n"
+            "  yamcps plugin install arr\n  yamcps plugin install 'arr>=0.3' --upgrade\n"
+            "  yamcps plugin uninstall arr"
+        ),
+    )
+    actions = _commands(plugin, "action", "actions")
     search = _add(
         actions,
         "search",
         "Search the package indexes configured for pip for yamcps plugins",
-        "List the yamcps-* projects of the indexes pip installs from (index-url and "
-        "extra-index-url from pip's configuration files and PIP_* variables, PyPI "
-        "otherwise), read the metadata of their latest wheel and show whether each "
-        "plugin is compatible with this yamcps. Requires network access to these "
-        "indexes; credentials are read as pip reads them and never displayed.",
+        "List the yamcps-* projects of the indexes pip installs from, read the metadata "
+        "of their latest wheel and show whether each plugin is compatible with this "
+        "yamcps. Requires network access to these indexes; credentials are read as pip "
+        "reads them and never displayed.",
     )
     search.add_argument(
         "terms",
@@ -279,6 +302,30 @@ def _connectors_parser(commands: Any) -> None:
         default=[],
         metavar="TERM",
         help="Match plugins containing every TERM; omit to list them all",
+    )
+    install = _add(
+        actions,
+        "install",
+        "Install plugins with pip, keeping this yamcps version",
+        "Run pip install for each plugin with the interpreter running yamcps. yamcps is "
+        "pinned to its current version, so a plugin requiring another version fails "
+        "instead of replacing the server. A NAME may carry a version range, such as "
+        "arr>=0.3.",
+    )
+    _plugin_names(install, "Install")
+    install.add_argument(
+        "--upgrade", action="store_true", help="Upgrade plugins that are already installed"
+    )
+    uninstall = _add(
+        actions,
+        "uninstall",
+        "Uninstall plugins with pip",
+        "Run pip uninstall for each installed plugin. Secrets and settings of the "
+        "connector are kept in the vault and configuration file.",
+    )
+    _plugin_names(uninstall, "Uninstall")
+    uninstall.add_argument(
+        "-y", "--yes", action="store_true", help="Uninstall without asking for confirmation"
     )
 
 
@@ -558,6 +605,7 @@ def build_parser() -> argparse.ArgumentParser:
     for add_command in (
         _serve_parser,
         _connectors_parser,
+        _plugin_parser,
         _secrets_parser,
         _configs_parser,
         _models_parser,

@@ -977,9 +977,9 @@ Après 1.0, un plugin qui déclare une version prise en charge peut donc borner 
 (`yamcps>=1.2,<2`) au lieu de la mineure suivante. Avant 1.0, garder la borne haute sur la mineure
 suivante comme décrit plus haut.
 
-### Recherche des plugins publiés
+### Recherche et installation des plugins publiés
 
-`yamcps connectors search` ne s’appuie sur aucun index maintenu à la main : il interroge les
+`yamcps plugin search` ne s’appuie sur aucun index maintenu à la main : il interroge les
 dépôts de paquets déjà configurés pour pip, ceux depuis lesquels `pip install` installerait le
 plugin. `src/yamcps/plugin_search.py` :
 
@@ -997,6 +997,14 @@ identifiants d’un index (`https://user:token@hôte/simple`, ou `~/.netrc`) ne 
 l’hôte de cet index et ne sont jamais affichés ; `cert` remplace le magasin de certificats pour
 les dépôts internes. Les index doivent être en https. La commande d’installation affichée est
 toujours `pip install yamcps-<nom>` : pip résout le paquet depuis les mêmes index.
+
+`yamcps plugin install` et `uninstall` (`src/yamcps/plugin_manager.py`) appellent
+`python -m pip` avec l’interpréteur courant, donc avec la même configuration. Seuls des noms de
+package (`arr`, `yamcps-arr`) suivis d’une plage facultative sont acceptés : chemins, URL et
+options pip sont refusés. Pendant l’installation, un fichier de contraintes temporaire fixe
+`yamcps==<version en cours>` : un plugin dont les bornes excluent cette version échoue (ou pip
+retient une version plus ancienne du plugin) au lieu de remplacer le serveur. C’est une raison
+de plus pour publier des bornes précises.
 
 Pour qu’un plugin soit trouvé avec toutes ses informations :
 

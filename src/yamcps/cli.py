@@ -50,6 +50,9 @@ from yamcps.onboarding import (
     initialize_vault,
     requirements_for_configs,
 )
+from yamcps.plugin_manager import PluginManagerError
+from yamcps.plugin_manager import install as install_plugins
+from yamcps.plugin_manager import uninstall as uninstall_plugins
 from yamcps.plugin_search import (
     PackageIndex,
     PluginSearchError,
@@ -298,15 +301,31 @@ def _search_plugins(args: argparse.Namespace) -> None:
         console(sys.stderr).print(f"No plugin matches {term!r}.", style="yellow")
 
 
-def _connectors(args: argparse.Namespace) -> None:
+def _install_plugins(args: argparse.Namespace) -> None:
+    loaded = install_plugins(args.names, upgrade=args.upgrade)
+    output = console(sys.stderr)
+    for identifier in loaded:
+        output.print(f"Connector {identifier} is installed.", style="green")
+        output.print(f"  Check it: yamcps doctor --connector {identifier}")
+    if len(loaded) < len(args.names):
+        output.print(
+            "Some packages expose no connector with the expected id; "
+            "check them with yamcps connectors list.",
+            style="yellow",
+        )
+    output.print("Restart the server to load new plugins.")
+
+
+def _plugin(args: argparse.Namespace) -> None:
     if args.action == "search":
         _search_plugins(args)
-        return
-    listing(
-        ["Connector", "Entry point"],
-        [[name, entry.value] for name, entry in sorted(discover().items())],
-        plain_headers=False,
-    )
+    elif args.action == "install":
+        _install_plugins(args)
+    else:
+        removed = uninstall_plugins(args.names, assume_yes=args.yes)
+        console(sys.stderr).print(
+            f"Uninstalled {', '.join(removed)}. Restart the server.", style="green"
+        )
 
 
 def _new_plugin(args: argparse.Namespace) -> None:
@@ -343,7 +362,14 @@ def main() -> None:
             _doctor(args)
             return
         if args.command == "connectors":
-            _connectors(args)
+            listing(
+                ["Connector", "Entry point"],
+                [[name, entry.value] for name, entry in sorted(discover().items())],
+                plain_headers=False,
+            )
+            return
+        if args.command in ("plugin", "plugins"):
+            _plugin(args)
             return
         if args.command == "secrets":
             _manage_secrets(args)
@@ -383,5 +409,6 @@ def main() -> None:
         HttpSecurityError,
         ScaffoldError,
         PluginSearchError,
+        PluginManagerError,
     ) as exc:
         parser.exit(2, f"yamcps: {exc}\n")

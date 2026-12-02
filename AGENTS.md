@@ -11,7 +11,8 @@ et pour le workflow de contribution ; lire `README.md` pour le comportement util
 - `src/yamcps` : cœur, CLI, découverte des plugins, registre et catalogue de skills.
 - `src/yamcps/testing` : kit de test public pour les auteurs de plugins ; API stable, documentée
   dans `CONTRIBUTING.md`, jamais importée par le serveur.
-- `src/yamcps/plugin_search.py` : `yamcps connectors search`, recherche des `yamcps-*` sur les
+- `src/yamcps/plugin_search.py` et `src/yamcps/plugin_manager.py` : `yamcps plugin search`,
+  `install` et `uninstall` via pip ; recherche des `yamcps-*` sur les
   index configurés pour pip (API Simple, métadonnées PEP 658) ; réseau seulement pendant la
   commande, jamais d’identifiant affiché, tests sans réseau.
 - `src/yamcps/scaffold.py` et `src/yamcps/templates/new_plugin` : `yamcps new-plugin`. Le plugin
