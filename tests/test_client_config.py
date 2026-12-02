@@ -130,7 +130,7 @@ class CliTests(unittest.TestCase):
     def run_cli(self, *options):
         stdout, stderr = io.StringIO(), io.StringIO()
         with (
-            patch("sys.argv", ["yamcps", "client-config", *options]),
+            patch("sys.argv", ["yamcps", "client", *options]),
             patch("yamcps.cli._configure_logging"),
             contextlib.redirect_stdout(stdout),
             contextlib.redirect_stderr(stderr),

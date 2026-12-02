@@ -363,7 +363,7 @@ le chargement du token et des plugins :
   `::`, `::ffff:0.0.0.0`) sans `--allow-remote`. La CLI la convertit en code 2.
   Les autres adresses, y compris d’un réseau local, restent acceptées.
 - `exposure_warning(ip)` produit un avertissement WARNING (sans secret) pour toute
-  adresse hors loopback, au démarrage de `serve` et dans `client-config`.
+  adresse hors loopback, au démarrage de `serve` et dans `client`.
 - `OriginMiddleware` est la couche ASGI la plus externe : sans en-tête `Origin`
   (clients de bureau), la requête continue ; une origine unique, valide et
   autorisée continue ; sinon la réponse est `403 {"error": "invalid_origin"}`
