@@ -298,8 +298,7 @@ flowchart TB
 - `src/yamcps/doctor.py` : diagnostics de `yamcps doctor` (Python, plugins, configurations,
   secrets, token HTTP, modèles RAG). Chaque vérification renvoie des `Check` sans valeur
   secrète ; aucun appel réseau, aucune modification du coffre ou de la configuration et aucun
-  chargement de modèle. Les plugins
-  sont chargés un par un pour signaler chaque erreur. Couvert par `tests/test_doctor.py`.
+  chargement de modèle. Les plugins sont chargés un par un pour signaler chaque erreur. Couvert par `tests/test_doctor.py`.
 - `src/yamcps/connectors.py` : contrat structurel et découverte des entry points.
 - `src/yamcps/server.py` : composition des connecteurs et du catalogue de skills.
 - `src/yamcps/configs.py` : résolution et stockage des configurations non secrètes.
