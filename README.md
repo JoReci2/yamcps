@@ -229,7 +229,8 @@ proxy ou un tunnel chiffré : le token ne chiffre pas les échanges.
 ## Configuration et commandes
 
 Les exemples avec `my-api` supposent un connecteur installé sous cet identifiant.
-Afficher l’aide avec `yamcps <commande> --help`.
+Afficher l’aide, en anglais et avec des exemples, avec `yamcps --help` ou
+`yamcps <commande> --help`, et la version installée avec `yamcps --version`.
 
 Dans un terminal, les listes sont présentées en tableaux colorés ; les assistants
 `configs set` et `secrets set` affichent le nom du champ et sa description avant
