@@ -5,12 +5,11 @@ import logging
 import os
 import shlex
 import sys
-from ipaddress import ip_address
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from yamcps.cli_parser import build_parser
 from yamcps.client_config import (
-    FORMATS,
     TOKEN_INPUT_ID,
     TOKEN_PLACEHOLDER,
     ClientConfigError,
@@ -34,18 +33,15 @@ from yamcps.connectors import ConnectorError, discover, load
 from yamcps.doctor import diagnose, exit_code
 from yamcps.editor import EditorError, edit_configs, edit_secrets
 from yamcps.http_auth import (
-    DEFAULT_TOKEN_MAX_AGE_DAYS,
     load_bearer_token,
     rotate_bearer_token,
     run_authenticated_http,
     token_warnings,
 )
 from yamcps.http_security import (
-    ALLOW_REMOTE_FLAG,
     HttpSecurityError,
     check_listen_address,
     exposure_warning,
-    normalize_origin,
 )
 from yamcps.onboarding import (
     configure_secrets,
@@ -58,64 +54,6 @@ from yamcps.secrets import SecretError, SecretSpec
 from yamcps.server import create_server
 from yamcps.terminal import console, listing
 from yamcps.vault import Vault
-
-
-def _listen_ip(value: str) -> str:
-    try:
-        return str(ip_address(value))
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("--ip must be a valid IPv4 or IPv6 address") from exc
-
-
-def _origin(value: str) -> str:
-    try:
-        return normalize_origin(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            "--allowed-origin must be an origin such as https://app.example.com"
-        ) from exc
-
-
-def _positive_bytes(value: str) -> int:
-    try:
-        size = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("rotation must be a positive number of bytes") from exc
-    if size <= 0:
-        raise argparse.ArgumentTypeError("rotation must be a positive number of bytes")
-    return size
-
-
-def _max_age_days(value: str) -> int:
-    try:
-        days = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("--token-max-age must be a number of days") from exc
-    if days < 0:
-        raise argparse.ArgumentTypeError("--token-max-age must be 0 or more days")
-    return days
-
-
-def _log_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--log-level",
-        type=str.upper,
-        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
-        default=argparse.SUPPRESS,
-        help="Engine and connector log level (default: INFO)",
-    )
-    parser.add_argument(
-        "--log-rotation",
-        type=_positive_bytes,
-        default=argparse.SUPPRESS,
-        help="Maximum log size in bytes (default: 1000000); keep five backups",
-    )
-    parser.add_argument(
-        "--log-path",
-        type=Path,
-        default=argparse.SUPPRESS,
-        help="Log file (default: ~/.config/yamcps/yamcps.log)",
-    )
 
 
 def _configure_logging(args: argparse.Namespace) -> None:
@@ -133,11 +71,6 @@ def _configure_logging(args: argparse.Namespace) -> None:
     )
     level = getattr(args, "log_level", "DEBUG" if getattr(args, "debug", False) else "INFO")
     logging.getLogger("yamcps").setLevel(level)
-
-
-def _vault_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--vault", type=Path)
-    parser.add_argument("--key-file", type=Path)
 
 
 def _select_vault(args: argparse.Namespace) -> Vault:
@@ -329,150 +262,7 @@ def _manage_configs(args: argparse.Namespace) -> None:
 
 def main() -> None:
     """Parse CLI commands and start the server or manage an encrypted vault."""
-    parser = argparse.ArgumentParser(prog="yamcps")
-    _log_options(parser)
-    commands = parser.add_subparsers(dest="command", required=True)
-    connectors = commands.add_parser("connectors").add_subparsers(dest="action", required=True)
-    connectors.add_parser("list")
-    secrets = commands.add_parser("secrets").add_subparsers(dest="action", required=True)
-    rotate = secrets.add_parser(
-        "rotate-token",
-        help="Generate a new random HTTP Bearer token and print it once",
-        description=(
-            "Replace the HTTP Bearer token with a strong random value, store it in the "
-            "encrypted vault with its creation date and print it once on stdout. The token "
-            "is never logged. Restart the HTTP server and update clients afterwards."
-        ),
-    )
-    _vault_options(rotate)
-    for action in ("init", "set", "delete", "list", "edit"):
-        subcommand = secrets.add_parser(action)
-        _vault_options(subcommand)
-        if action == "set":
-            subcommand.add_argument("--config-file", type=Path)
-        if action == "edit":
-            subcommand.add_argument("--connector")
-        if action in ("set", "delete"):
-            subcommand.add_argument("--connector", required=True)
-            subcommand.add_argument("--name", required=action == "delete")
-    configs = commands.add_parser("configs").add_subparsers(dest="action", required=True)
-    for action in ("set", "delete", "list", "edit"):
-        subcommand = configs.add_parser(action)
-        subcommand.add_argument("--config-file", type=Path)
-        if action in ("list", "edit"):
-            subcommand.add_argument("--connector")
-        if action in ("set", "delete"):
-            subcommand.add_argument("--connector", required=True)
-            subcommand.add_argument("--name", required=action == "delete")
-        if action == "set":
-            subcommand.add_argument("--value")
-    models = commands.add_parser("models").add_subparsers(dest="action", required=True)
-    download = models.add_parser("download", help="Download a model for local semantic search")
-    download.add_argument("repo_id")
-    download.add_argument("--revision", default="main")
-    download.add_argument("--destination", type=Path)
-    client = commands.add_parser(
-        "client-config",
-        help="Print the MCP client configuration for this installation",
-        description=(
-            "Print a ready-to-paste MCP client configuration on stdout, using the absolute "
-            "path of this installation. The HTTP Bearer token is never printed."
-        ),
-    )
-    client.add_argument("--transport", choices=["stdio", "http"], default="stdio")
-    client.add_argument(
-        "--format",
-        choices=FORMATS,
-        default="mcpServers",
-        help="mcpServers (Claude Desktop, Cursor, ...) or vscode (.vscode/mcp.json)",
-    )
-    client.add_argument(
-        "--connector",
-        action="append",
-        help="Load only this connector (repeatable); defaults to all installed plugins",
-    )
-    client.add_argument("--name", default="yamcps", help="Server name in the client")
-    client.add_argument("--ip", default="127.0.0.1", help="HTTP address clients reach")
-    client.add_argument("--port", type=int, default=8000, help="HTTP port")
-    client.add_argument("--config-file", type=Path)
-    _vault_options(client)
-    doctor = commands.add_parser(
-        "doctor",
-        help="Diagnose the installation, plugins, configuration, secrets and RAG models",
-        description=(
-            "Check the installation in one pass and print a report with a fix for each "
-            "problem. Secret values are never printed and no network call is made. "
-            "Exit status: 0 when no check fails (warnings allowed), 1 on errors, "
-            "2 on invalid usage."
-        ),
-    )
-    doctor.add_argument(
-        "--connector",
-        action="append",
-        help="Check only this connector (repeatable); defaults to all installed plugins",
-    )
-    doctor.add_argument("--config-file", type=Path, help="Plaintext configuration JSON file")
-    _vault_options(doctor)
-    serve = commands.add_parser(
-        "serve",
-        epilog=(
-            "HTTP requires a Bearer token in the encrypted vault. Generate one with: "
-            "yamcps secrets rotate-token. HTTP requests with an Origin header other than "
-            "localhost, 127.0.0.1 or [::1] are rejected (403) unless allowed with "
-            "--allowed-origin."
-        ),
-    )
-    serve.add_argument(
-        "--connector",
-        action="append",
-        help="Load only this connector (repeatable); defaults to all installed plugins",
-    )
-    serve.add_argument("--transport", choices=["stdio", "http"], default="stdio")
-    serve.add_argument("--port", type=int, default=8000)
-    serve.add_argument(
-        "--ip",
-        type=_listen_ip,
-        default="127.0.0.1",
-        help=(
-            "HTTP listening IPv4 or IPv6 address (default: 127.0.0.1); "
-            f"0.0.0.0 and :: require {ALLOW_REMOTE_FLAG}"
-        ),
-    )
-    serve.add_argument(
-        ALLOW_REMOTE_FLAG,
-        action="store_true",
-        help=(
-            "Allow --ip 0.0.0.0 or :: to listen on every network interface; "
-            "put HTTPS (reverse proxy or encrypted tunnel) in front of the server"
-        ),
-    )
-    serve.add_argument(
-        "--allowed-origin",
-        action="append",
-        type=_origin,
-        default=[],
-        metavar="ORIGIN",
-        help=(
-            "Also accept HTTP requests whose Origin header is ORIGIN, such as "
-            "https://app.example.com (repeatable); loopback origins are always accepted"
-        ),
-    )
-    serve.add_argument(
-        "--debug", action="store_true", help="Enable detailed engine and connector logs"
-    )
-    serve.add_argument(
-        "--token-max-age",
-        type=_max_age_days,
-        default=DEFAULT_TOKEN_MAX_AGE_DAYS,
-        metavar="DAYS",
-        help=(
-            "Warn at HTTP startup when the Bearer token is older than DAYS "
-            f"(default: {DEFAULT_TOKEN_MAX_AGE_DAYS}; 0 disables the age check)"
-        ),
-    )
-    _log_options(serve)
-    _vault_options(serve)
-    serve.add_argument("--config-file", type=Path)
+    parser = build_parser()
     args = parser.parse_args()
     try:
         _configure_logging(args)

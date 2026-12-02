@@ -291,6 +291,10 @@ flowchart TB
 ## Organisation et démarrage
 
 - `src/yamcps/cli.py` : commandes, sélection des connecteurs et transport.
+- `src/yamcps/cli_parser.py` : arbre argparse et textes du `--help`, en anglais : chaque
+  commande, action et option a une aide courte à l’impératif, sans point final, et les
+  valeurs par défaut utiles sont affichées. `tests/test_cli_help.py` parcourt l’arbre et
+  échoue si une aide manque ou dépasse 80 colonnes.
 - `src/yamcps/client_config.py` : génération pure (sans E/S) des configurations clients
   `mcpServers` et `vscode` à partir d’un chemin d’interpréteur Windows ou Unix ; le token
   HTTP n’y figure jamais (`<token>` ou saisie masquée VS Code). Couvert par
