@@ -380,7 +380,7 @@ class SearchCommandTests(unittest.TestCase):
         return stdout.getvalue(), stderr.getvalue()
 
     def test_lists_plugins_with_status_and_install_command(self) -> None:
-        output, errors = self.run_cli("plugin", "search", "sonarr", pages=json_index())
+        output, errors = self.run_cli("connectors", "search", "sonarr", pages=json_index())
         header, row = output.splitlines()
         self.assertEqual(header.split("\t")[:5], ["Package", "Version", "yamcps", "API", "Status"])
         self.assertEqual(
@@ -399,16 +399,16 @@ class SearchCommandTests(unittest.TestCase):
         self.assertIn("Searching pypi.org", errors)
 
     def test_unknown_fields_and_no_match(self) -> None:
-        output, _ = self.run_cli("plugin", "search", "bare", pages=json_index())
+        output, _ = self.run_cli("connectors", "search", "bare", pages=json_index())
         self.assertEqual(
             output.splitlines()[1].split("\t")[:5], ["yamcps-bare", "-", "-", "-", "unknown"]
         )
-        _, errors = self.run_cli("plugin", "search", "nothing", pages=json_index())
+        _, errors = self.run_cli("connectors", "search", "nothing", pages=json_index())
         self.assertIn("No plugin matches 'nothing'", errors)
 
     def test_unreachable_index_exits_with_message(self) -> None:
         with self.assertRaises(SystemExit) as raised:
-            self.run_cli("plugin", "search", pages={})
+            self.run_cli("connectors", "search", pages={})
         self.assertEqual(raised.exception.code, 2)
 
 

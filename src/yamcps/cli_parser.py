@@ -251,17 +251,6 @@ def _http_options(parser: argparse.ArgumentParser, ip_help: str, **ip_kwargs: An
     )
 
 
-def _connectors_parser(commands: Any) -> None:
-    connectors = _add(
-        commands,
-        "connectors",
-        "Inspect installed connector plugins",
-        epilog="examples:\n  yamcps connectors list",
-    )
-    actions = _commands(connectors, "action", "actions")
-    _add(actions, "list", "List installed connectors and their entry points")
-
-
 def _plugin_names(parser: argparse.ArgumentParser, verb: str) -> None:
     parser.add_argument(
         "names",
@@ -271,22 +260,24 @@ def _plugin_names(parser: argparse.ArgumentParser, verb: str) -> None:
     )
 
 
-def _plugin_parser(commands: Any) -> None:
-    plugin = _add(
+def _connectors_parser(commands: Any) -> None:
+    connectors = _add(
         commands,
-        "plugin",
-        "Search, install and uninstall yamcps-* plugins with pip",
-        "Find, install and remove connector plugins on the package indexes configured "
-        "for pip (index-url and extra-index-url from pip's configuration files and "
-        "PIP_* variables, PyPI otherwise). Restart the server afterwards.",
-        aliases=["plugins"],
+        "connectors",
+        "List, search, install and uninstall connector plugins",
+        "Inspect installed connectors, and find, install and remove yamcps-* plugins on "
+        "the package indexes configured for pip (index-url and extra-index-url from "
+        "pip's configuration files and PIP_* variables, PyPI otherwise). Restart the "
+        "server after installing or uninstalling.",
         epilog=(
-            "examples:\n  yamcps plugin search\n  yamcps plugin search media\n"
-            "  yamcps plugin install arr\n  yamcps plugin install 'arr>=0.3' --upgrade\n"
-            "  yamcps plugin uninstall arr"
+            "examples:\n  yamcps connectors list\n  yamcps connectors search media\n"
+            "  yamcps connectors install arr\n"
+            "  yamcps connectors install 'arr>=0.3' --upgrade\n"
+            "  yamcps connectors uninstall arr"
         ),
     )
-    actions = _commands(plugin, "action", "actions")
+    actions = _commands(connectors, "action", "actions")
+    _add(actions, "list", "List installed connectors and their entry points")
     search = _add(
         actions,
         "search",
@@ -605,7 +596,6 @@ def build_parser() -> argparse.ArgumentParser:
     for add_command in (
         _serve_parser,
         _connectors_parser,
-        _plugin_parser,
         _secrets_parser,
         _configs_parser,
         _models_parser,

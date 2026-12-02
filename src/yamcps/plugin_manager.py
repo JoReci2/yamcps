@@ -1,6 +1,6 @@
 """Install and uninstall ``yamcps-*`` plugins with the pip of the running interpreter.
 
-pip installs from the indexes it is configured with, as ``yamcps plugin search``
+pip installs from the indexes it is configured with, as ``yamcps connectors search``
 reads them. yamcps itself is pinned to the running version during an install, so
 that a plugin requiring another yamcps fails instead of replacing the server.
 """

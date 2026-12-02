@@ -316,15 +316,21 @@ def _install_plugins(args: argparse.Namespace) -> None:
     output.print("Restart the server to load new plugins.")
 
 
-def _plugin(args: argparse.Namespace) -> None:
+def _connectors(args: argparse.Namespace) -> None:
     if args.action == "search":
         _search_plugins(args)
     elif args.action == "install":
         _install_plugins(args)
-    else:
+    elif args.action == "uninstall":
         removed = uninstall_plugins(args.names, assume_yes=args.yes)
         console(sys.stderr).print(
             f"Uninstalled {', '.join(removed)}. Restart the server.", style="green"
+        )
+    else:
+        listing(
+            ["Connector", "Entry point"],
+            [[name, entry.value] for name, entry in sorted(discover().items())],
+            plain_headers=False,
         )
 
 
@@ -362,14 +368,7 @@ def main() -> None:
             _doctor(args)
             return
         if args.command == "connectors":
-            listing(
-                ["Connector", "Entry point"],
-                [[name, entry.value] for name, entry in sorted(discover().items())],
-                plain_headers=False,
-            )
-            return
-        if args.command in ("plugin", "plugins"):
-            _plugin(args)
+            _connectors(args)
             return
         if args.command == "secrets":
             _manage_secrets(args)

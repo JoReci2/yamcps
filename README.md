@@ -65,7 +65,7 @@ python3 -m venv .venv
 ```
 
 Installer ensuite au moins un connecteur dans ce même environnement, par exemple
-avec `yamcps plugin search` puis `yamcps plugin install <nom>`, ou selon les
+avec `yamcps connectors search` puis `yamcps connectors install <nom>`, ou selon les
 instructions de son dépôt. Yamcps fournit le serveur ; les connecteurs fournissent
 les outils et ressources utilisables par votre assistant.
 
@@ -270,23 +270,18 @@ Relancer `client-config` après avoir déplacé ou recréé l’environnement vi
 
 ```sh
 yamcps connectors list
+yamcps connectors search
+yamcps connectors search media
+yamcps connectors install arr
+yamcps connectors install 'arr>=0.3' --upgrade
+yamcps connectors uninstall arr
 ```
 
-Afficher les connecteurs installés. Sans connecteur installé, le serveur
+`list` affiche les connecteurs installés. Sans connecteur installé, le serveur
 ne peut pas démarrer.
 
-### `plugin`
-
-```sh
-yamcps plugin search
-yamcps plugin search media
-yamcps plugin install arr
-yamcps plugin install 'arr>=0.3' --upgrade
-yamcps plugin uninstall arr
-```
-
-Chercher, installer et désinstaller des plugins `yamcps-*` (`yamcps plugins` est
-un alias). Les trois actions utilisent les dépôts de paquets déjà configurés pour
+`search`, `install` et `uninstall` cherchent, installent et désinstallent des
+plugins `yamcps-*`. Ces trois actions utilisent les dépôts de paquets déjà configurés pour
 pip : PyPI par défaut, ou le dépôt interne défini par `index-url`/`extra-index-url`
 dans `pip.conf` ou par `PIP_INDEX_URL`. Aucune option propre à yamcps n’est
 nécessaire : configurer pip suffit, identifiants et certificat compris.
@@ -660,8 +655,8 @@ HTTP reste local par défaut ; toute écoute réseau via `--ip` nécessite un co
 | Sonarr, Radarr, Prowlarr et Seerr | [yamcps-arr](https://github.com/JoReci2/yamcps-arr) |
 | Skills de développement | [yamcps-extras](https://github.com/JoReci2/yamcps-extras) |
 
-Les plugins publiés se recherchent avec `yamcps plugin search` et s’installent avec
-`yamcps plugin install <nom>`.
+Les plugins publiés se recherchent avec `yamcps connectors search` et s’installent avec
+`yamcps connectors install <nom>`.
 
 ## Développement
 

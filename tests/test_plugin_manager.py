@@ -1,4 +1,4 @@
-"""`yamcps plugin install` and `uninstall` through pip, without running pip."""
+"""`yamcps connectors install` and `uninstall` through pip, without running pip."""
 
 import io
 import os
@@ -130,22 +130,22 @@ class PluginCommandTests(unittest.TestCase):
 
     def test_install_command(self) -> None:
         with patch("yamcps.cli.install_plugins", return_value=["demo"]) as run:
-            errors = self.run_cli("plugin", "install", "demo", "missing", "--upgrade")
+            errors = self.run_cli("connectors", "install", "demo", "missing", "--upgrade")
         run.assert_called_once_with(["demo", "missing"], upgrade=True)
         self.assertIn("Connector demo is installed", errors)
         self.assertIn("yamcps doctor --connector demo", errors)
         self.assertIn("expose no connector", errors)
         self.assertIn("Restart the server", errors)
 
-    def test_uninstall_command_with_alias(self) -> None:
+    def test_uninstall_command(self) -> None:
         with patch("yamcps.cli.uninstall_plugins", return_value=["yamcps-demo"]) as run:
-            errors = self.run_cli("plugins", "uninstall", "-y", "demo")
+            errors = self.run_cli("connectors", "uninstall", "-y", "demo")
         run.assert_called_once_with(["demo"], assume_yes=True)
         self.assertIn("Uninstalled yamcps-demo", errors)
 
     def test_errors_exit_with_status_2(self) -> None:
         with self.assertRaises(SystemExit) as raised:
-            self.run_cli("plugin", "install", "./evil")
+            self.run_cli("connectors", "install", "./evil")
         self.assertEqual(raised.exception.code, 2)
 
 
