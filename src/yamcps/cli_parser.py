@@ -28,6 +28,7 @@ ROOT_EXAMPLES = """examples:
   yamcps serve --transport http --port 8000
   yamcps client-config --format vscode
   yamcps doctor
+  yamcps new-plugin my-api
 
 Run 'yamcps COMMAND --help' for the options of each command."""
 
@@ -419,6 +420,34 @@ def _doctor_parser(commands: Any) -> None:
     _vault_options(doctor)
 
 
+def _new_plugin_parser(commands: Any) -> None:
+    new_plugin = _add(
+        commands,
+        "new-plugin",
+        "Generate the skeleton of a standalone connector plugin",
+        "Create the project yamcps-NAME with a Hatchling pyproject.toml and its entry "
+        "point, the package yamcps_NAME with a minimal connector, a bundled SKILL.md, "
+        "tests based on yamcps.testing and a README. An existing directory is never "
+        "overwritten.",
+        epilog=(
+            "examples:\n  yamcps new-plugin my-api\n"
+            "  yamcps new-plugin my-api --directory ~/projects"
+        ),
+    )
+    new_plugin.add_argument(
+        "name",
+        metavar="NAME",
+        help="Use this kebab-case connector id, such as my-api, without the yamcps- prefix",
+    )
+    new_plugin.add_argument(
+        "--directory",
+        type=Path,
+        default=Path("."),
+        metavar="PATH",
+        help="Create the project in this directory",
+    )
+
+
 def _serve_parser(commands: Any) -> None:
     serve = _add(
         commands,
@@ -514,6 +543,7 @@ def build_parser() -> argparse.ArgumentParser:
         _models_parser,
         _client_config_parser,
         _doctor_parser,
+        _new_plugin_parser,
     ):
         add_command(commands)
     return parser

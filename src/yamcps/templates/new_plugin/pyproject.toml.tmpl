@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "yamcps-${id}"
+version = "0.1.0"
+description = "yamcps connector ${id}"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["${requirement}"]
+
+[project.optional-dependencies]
+dev = ["build", "hatchling", "editables", "ruff", "mypy", "coverage", "bandit", "radon"]
+
+[project.entry-points."yamcps.connectors"]
+${id} = "${module}:${class_name}"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/${module}"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/README.md", "/pyproject.toml"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true

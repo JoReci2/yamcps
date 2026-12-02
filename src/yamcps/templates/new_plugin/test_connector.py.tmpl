@@ -1,0 +1,49 @@
+"""Contract and integration tests of the ${id} connector."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from mcp import Client, StdioServerParameters
+from yamcps.testing import assert_plugin_contract, connect, create_test_server
+
+
+class ${class_name}Tests(unittest.IsolatedAsyncioTestCase):
+    async def test_contract(self) -> None:
+        # Entry point and id, zero-argument factory, synchronous hooks, skills
+        # without symlinks, prefixed tools and prompts, no network at import.
+        await assert_plugin_contract("${id}")
+
+    async def test_status(self) -> None:
+        async with connect(create_test_server("${id}")) as client:
+            self.assertEqual(await client.tool_names(), ["${prefix}_status"])
+            self.assertEqual(await client.call_tool("${prefix}_status"), {"result": "ready"})
+            skill = await client.read_text("skill://${id}-use/SKILL.md")
+            self.assertIn("${prefix}_status", skill)
+
+    async def test_stdio(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = StdioServerParameters(
+                command=sys.executable,
+                args=[
+                    "-m",
+                    "yamcps",
+                    "serve",
+                    "--connector",
+                    "${id}",
+                    "--log-path",
+                    str(Path(directory) / "yamcps.log"),
+                ],
+                # Keep the interpreter environment (PYTHONPATH, virtual environment).
+                env=dict(os.environ),
+            )
+            async with Client(target) as client:
+                result = await client.call_tool("${prefix}_status", {})
+        self.assertFalse(result.is_error)
+        self.assertEqual(result.structured_content, {"result": "ready"})
+
+
+if __name__ == "__main__":
+    unittest.main()

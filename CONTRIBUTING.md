@@ -526,6 +526,16 @@ installés sont du code Python de confiance exécuté dans le processus.
 Le package autonome [yamcps-demo](plugins/yamcps-demo) est un exemple complet avec Hatchling, entry
 point et fichiers de skills inclus dans le wheel.
 
+`yamcps new-plugin <id>` génère ce projet autonome dans `yamcps-<id>/` : `pyproject.toml` avec
+entry point, dépendance `yamcps>=0.5.0,<0.6` et configuration Ruff et mypy strict, package
+`yamcps_<id>` avec un connecteur minimal (outil `<id>_status`), skill `<id>-use`, tests
+`unittest` basés sur `yamcps.testing` (contrat, appel en mémoire et en stdio), README conforme au
+modèle de `yamcps-extras` et `.gitignore`. La commande refuse un dossier existant. Les gabarits
+vivent dans `src/yamcps/templates/new_plugin` et sont rendus par `yamcps.scaffold` ;
+`tests/test_new_plugin.py` génère un plugin, le valide avec Ruff et mypy strict, construit son
+wheel, l’installe hors du projet et exécute ses tests. Relever `YAMCPS_REQUIREMENT` dans
+`yamcps.scaffold` à chaque nouvelle version mineure, comme les bornes des plugins.
+
 ## Tester un connecteur (`yamcps.testing`)
 
 À partir de yamcps 0.5.0, le module `yamcps.testing` fournit les fixtures et vérifications
