@@ -159,6 +159,7 @@ class VersionTests(unittest.TestCase):
         for (version, requirement), expected in cases.items():
             with self.subTest(version=version, requirement=requirement):
                 self.assertIs(version_satisfies(version, requirement), expected)
+        self.assertIsNone(version_satisfies(None, ">=0.5"))
 
     def test_requirement_extraction(self) -> None:
         self.assertEqual(yamcps_requirement(["httpx", "yamcps[dev]<0.5,>=0.4.0"]), "<0.5,>=0.4.0")
@@ -355,7 +356,9 @@ class SearchTests(unittest.TestCase):
 
 
 class SearchCommandTests(unittest.TestCase):
-    def run_cli(self, *arguments: str, pages: dict[str, tuple[Any, str]]) -> tuple[str, str]:
+    def run_cli(
+        self, *arguments: str, pages: dict[str, tuple[Any, str]], version: Any = "0.5.0"
+    ) -> tuple[str, str]:
         stdout, stderr = io.StringIO(), io.StringIO()
         settings = pip_settings(
             runner=lambda *_, **__: subprocess.CompletedProcess([], 1), environ={}
@@ -371,7 +374,7 @@ class SearchCommandTests(unittest.TestCase):
             patch.dict(os.environ, {"NO_COLOR": "1"}),
             patch("yamcps.cli.pip_settings", return_value=settings),
             patch.object(PackageIndex, "__init__", offline),
-            patch("yamcps.cli.package_version", return_value="0.5.0"),
+            patch("yamcps.cli_parser.version", return_value=version),
             redirect_stdout(stdout),
             redirect_stderr(stderr),
         ):
@@ -405,6 +408,10 @@ class SearchCommandTests(unittest.TestCase):
         )
         _, errors = self.run_cli("connectors", "search", "nothing", pages=json_index())
         self.assertIn("No plugin matches 'nothing'", errors)
+
+    def test_installed_yamcps_without_version_metadata(self) -> None:
+        output, _ = self.run_cli("connectors", "search", "sonarr", pages=json_index(), version=None)
+        self.assertIn("\tunknown\t", output.splitlines()[1])
 
     def test_unreachable_index_exits_with_message(self) -> None:
         with self.assertRaises(SystemExit) as raised:

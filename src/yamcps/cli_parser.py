@@ -63,7 +63,8 @@ def package_version() -> str:
         The distribution version, or ``unknown`` when yamcps is not installed.
     """
     try:
-        return version("yamcps")
+        # A broken or partial installation can expose metadata without a Version.
+        return version("yamcps") or "unknown"
     except PackageNotFoundError:
         return "unknown"
 

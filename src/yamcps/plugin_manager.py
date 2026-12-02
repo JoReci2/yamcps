@@ -58,7 +58,7 @@ def plugin_requirement(name: str) -> tuple[str, str]:
 
 def _running_version() -> str | None:
     try:
-        return version("yamcps")
+        return version("yamcps") or None
     except PackageNotFoundError:
         return None
 

@@ -80,9 +80,15 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(Path(command[-1]).exists())
 
     def test_without_installed_yamcps_metadata(self) -> None:
+        for missing in (PackageNotFoundError("yamcps"), None):
+            with self.subTest(missing=missing):
+                self.check_without_version(missing)
+
+    def check_without_version(self, missing: Exception | None) -> None:
         pip = FakePip()
+        found = {"side_effect": missing} if missing else {"return_value": None}
         with (
-            patch("yamcps.plugin_manager.version", side_effect=PackageNotFoundError("yamcps")),
+            patch("yamcps.plugin_manager.version", **found),
             patch("yamcps.plugin_manager.discover", return_value={}),
         ):
             self.assertEqual(install(["demo"], runner=pip), [])

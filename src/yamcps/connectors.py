@@ -124,7 +124,7 @@ class ConnectorError(ValueError):
 
 def _yamcps_version() -> str:
     try:
-        return version("yamcps")
+        return version("yamcps") or "unknown"
     except PackageNotFoundError:
         return "unknown"
 

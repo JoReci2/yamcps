@@ -86,7 +86,7 @@ def _compatible_upper(release: tuple[int, ...]) -> tuple[int, ...]:
     return (*prefix[:-1], prefix[-1] + 1)
 
 
-def version_satisfies(version: str, requirement: str) -> bool | None:
+def version_satisfies(version: str | None, requirement: str) -> bool | None:
     """Tell whether a yamcps version falls within a range from ``Requires-Dist``.
 
     Comma-separated comparisons of numeric releases are supported (``~=``, ``>=``,
@@ -95,14 +95,14 @@ def version_satisfies(version: str, requirement: str) -> bool | None:
     range accepts every version.
 
     Args:
-        version: Installed version, such as ``0.5.0``.
+        version: Installed version, such as ``0.5.0``; None when unknown.
         requirement: Range such as ``>=0.4.0,<0.5``.
 
     Returns:
         True or False, or None when the version is not numeric or the range uses
         an unsupported form (wildcards, arbitrary equality).
     """
-    release = _release(version)
+    release = None if version is None else _release(version)
     clauses = [clause.strip() for clause in requirement.split(",") if clause.strip()]
     if release is None:
         return None

@@ -85,6 +85,11 @@ class ApiVersionLoadingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "yamcps unknown"):
                 check_api_version(connector(9)())
 
+    def test_yamcps_without_version_metadata(self) -> None:
+        with patch("yamcps.connectors.version", return_value=None):
+            with self.assertRaisesRegex(ValueError, "yamcps unknown"):
+                check_api_version(connector(9)())
+
     def test_plugin_api_version_reads_declaration(self) -> None:
         self.assertIsNone(plugin_api_version(connector(declare=False)()))
         self.assertEqual(plugin_api_version(connector(1)()), 1)
