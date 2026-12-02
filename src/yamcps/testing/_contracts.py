@@ -13,7 +13,15 @@ from typing import Any
 from mcp.server import MCPServer
 
 from yamcps.configs import ConfigError
-from yamcps.connectors import Connector, ConnectorError, discover, load
+from yamcps.connectors import (
+    PLUGIN_API_VERSION,
+    Connector,
+    ConnectorError,
+    check_api_version,
+    discover,
+    load,
+    plugin_api_version,
+)
 from yamcps.secrets import SecretError
 from yamcps.skills import SkillCatalog
 from yamcps.testing._client import connect
@@ -111,6 +119,31 @@ def _assert_hooks(connector: Connector) -> None:
             )
 
 
+def assert_api_version(connector: Connector) -> int:
+    """Check that a connector declares a contract version this yamcps supports.
+
+    The server still loads a connector without ``api_version`` (with a warning); the
+    test kit requires the declaration so new plugins state their contract explicitly.
+
+    Args:
+        connector: Instance returned by the plugin factory.
+
+    Returns:
+        The declared contract version.
+
+    Raises:
+        AssertionError: ``api_version`` is missing, invalid or unsupported.
+    """
+    try:
+        declared = plugin_api_version(connector)
+        if declared is None:
+            raise ValueError(f"declare api_version = {PLUGIN_API_VERSION} on the connector class")
+        check_api_version(connector)
+    except ValueError as exc:
+        raise AssertionError(f"Connector {connector.id!r}: {exc}") from exc
+    return declared
+
+
 def assert_entry_point(name: str) -> Connector:
     """Check the entry point, factory, identifier and hook signatures of a plugin.
 
@@ -122,8 +155,9 @@ def assert_entry_point(name: str) -> Connector:
 
     Raises:
         AssertionError: The plugin is not installed, its factory requires arguments,
-            its ``id`` is invalid or differs from the entry point, or a hook is
-            asynchronous or unpaired.
+            its ``id`` is invalid or differs from the entry point, its
+            ``api_version`` is missing or unsupported, or a hook is asynchronous or
+            unpaired.
     """
     available = discover()
     if name not in available:
@@ -137,6 +171,7 @@ def assert_entry_point(name: str) -> Connector:
         (connector,) = load([name])
     except ConnectorError as exc:
         raise AssertionError(str(exc)) from exc
+    assert_api_version(connector)
     _assert_hooks(connector)
     return connector
 
@@ -223,7 +258,7 @@ async def assert_plugin_contract(
 ) -> Connector:
     """Run every contract check on one installed plugin.
 
-    Checks the entry point and factory, the absence of network calls while loading,
+    Checks the entry point, factory and contract version, the absence of network calls while loading,
     the skills, a non-interactive startup with fake values, and name prefixes.
 
     Args:

@@ -8,7 +8,7 @@ import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from yamcps.cli_parser import build_parser
+from yamcps.cli_parser import build_parser, package_version
 from yamcps.client_config import (
     TOKEN_INPUT_ID,
     TOKEN_PLACEHOLDER,
@@ -48,6 +48,13 @@ from yamcps.onboarding import (
     default_vault,
     initialize_vault,
     requirements_for_configs,
+)
+from yamcps.plugin_index import (
+    DEFAULT_INDEX_URL,
+    PluginIndexError,
+    parse_index,
+    read_index,
+    search,
 )
 from yamcps.rag.download import ModelDownloadError, download_model
 from yamcps.scaffold import ScaffoldError, create_plugin
@@ -261,6 +268,42 @@ def _manage_configs(args: argparse.Namespace) -> None:
         configure_configs(load([args.connector])[0], store, name=args.name)
 
 
+def _search_plugins(args: argparse.Namespace) -> None:
+    source = DEFAULT_INDEX_URL if args.remote else args.index
+    term = " ".join(args.terms)
+    found = search(parse_index(read_index(source)), term)
+    installed = set(discover())
+    current = package_version()
+    listing(
+        ["Connector", "Package", "yamcps", "API", "Status", "Description", "Repository"],
+        [
+            [
+                plugin.id,
+                plugin.package,
+                plugin.yamcps,
+                str(plugin.api_version),
+                plugin.status(current, installed),
+                plugin.description,
+                plugin.repository,
+            ]
+            for plugin in found
+        ],
+    )
+    if not found:
+        console(sys.stderr).print(f"No plugin matches {term!r}.", style="yellow")
+
+
+def _connectors(args: argparse.Namespace) -> None:
+    if args.action == "search":
+        _search_plugins(args)
+        return
+    listing(
+        ["Connector", "Entry point"],
+        [[name, entry.value] for name, entry in sorted(discover().items())],
+        plain_headers=False,
+    )
+
+
 def _new_plugin(args: argparse.Namespace) -> None:
     target = create_plugin(args.name, args.directory.expanduser())
     print(f"Created {target}")
@@ -295,11 +338,7 @@ def main() -> None:
             _doctor(args)
             return
         if args.command == "connectors":
-            listing(
-                ["Connector", "Entry point"],
-                [[name, entry.value] for name, entry in sorted(discover().items())],
-                plain_headers=False,
-            )
+            _connectors(args)
             return
         if args.command == "secrets":
             _manage_secrets(args)
@@ -338,5 +377,6 @@ def main() -> None:
         ClientConfigError,
         HttpSecurityError,
         ScaffoldError,
+        PluginIndexError,
     ) as exc:
         parser.exit(2, f"yamcps: {exc}\n")

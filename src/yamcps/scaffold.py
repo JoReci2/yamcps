@@ -7,6 +7,8 @@ from importlib.resources import files
 from pathlib import Path
 from string import Template
 
+from yamcps.connectors import PLUGIN_API_VERSION
+
 # Version range written in generated plugins: the oldest release shipping
 # ``yamcps.testing`` up to the next minor release. Raise both bounds after each
 # minor release, as CONTRIBUTING.md asks plugin authors to do.
@@ -64,6 +66,7 @@ class PluginNames:
             "prefix": self.prefix,
             "class_name": self.class_name,
             "requirement": YAMCPS_REQUIREMENT,
+            "api_version": str(PLUGIN_API_VERSION),
         }
 
 

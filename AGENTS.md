@@ -11,6 +11,8 @@ et pour le workflow de contribution ; lire `README.md` pour le comportement util
 - `src/yamcps` : cœur, CLI, découverte des plugins, registre et catalogue de skills.
 - `src/yamcps/testing` : kit de test public pour les auteurs de plugins ; API stable, documentée
   dans `CONTRIBUTING.md`, jamais importée par le serveur.
+- `src/yamcps/plugin_index.py` et `src/yamcps/plugin-index.json` : index des plugins publiés et
+  `yamcps connectors search` ; réseau uniquement avec `--remote` ou une URL `--index`.
 - `src/yamcps/scaffold.py` et `src/yamcps/templates/new_plugin` : `yamcps new-plugin`. Le plugin
   généré doit passer Ruff, mypy strict et ses tests (`tests/test_new_plugin.py`).
 - `plugins/yamcps-demo` : exemple de distribution autonome et skill embarqué.
@@ -42,7 +44,10 @@ dans le `README.md`. Ne pas les réintroduire dans ce dépôt.
 ## Invariants du serveur
 
 - Contrat minimal : `id: str`, `register(server: MCPServer) -> None` synchrone ;
-  handlers synchrones ou asynchrones. `skill_roots()` et
+  handlers synchrones ou asynchrones. `api_version: int` déclare la version du contrat
+  (`PLUGIN_API_VERSION`) ; son absence reste chargée comme 1 avec un avertissement.
+  Tout changement incompatible du contrat incrémente `PLUGIN_API_VERSION` et suit la
+  stratégie de compatibilité de `CONTRIBUTING.md`. `skill_roots()` et
   `configure(secrets: ConnectorSecrets)` sont facultatifs. Les connecteurs qui
   utilisent l’assistant déclarent `required_secrets() -> Iterable[SecretSpec]`.
 - Configurations facultatives : `required_configs()` et `configure_configs()`

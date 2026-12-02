@@ -36,6 +36,7 @@ class CommandLineHelpTest(unittest.TestCase):
         for command in (
             "yamcps serve",
             "yamcps connectors list",
+            "yamcps connectors search",
             "yamcps secrets rotate-token",
             "yamcps configs edit",
             "yamcps models download",

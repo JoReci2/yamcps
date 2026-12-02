@@ -26,6 +26,7 @@ class DemoRagConnector:
     """Demonstrate explicit ingestion and retrieval without external services."""
 
     id = "demo-rag"
+    api_version = 1
 
     def __init__(self) -> None:
         """Create an unconfigured connector without touching storage."""

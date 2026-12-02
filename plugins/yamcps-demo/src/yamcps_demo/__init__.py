@@ -11,6 +11,7 @@ logger = logging.getLogger("yamcps.connectors.demo")
 
 class DemoConnector:
     id = "demo"
+    api_version = 1
 
     def register(self, server: MCPServer) -> None:
         @server.tool()

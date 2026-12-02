@@ -81,6 +81,7 @@ class RenderFilesTest(unittest.TestCase):
         self.assertIn("from yamcps.testing import assert_plugin_contract", tests)
         self.assertIn('assert_plugin_contract("my-api")', tests)
         self.assertIn("async def my_api_status()", self.files["src/yamcps_my_api/__init__.py"])
+        self.assertIn("    api_version = 1\n", self.files["src/yamcps_my_api/__init__.py"])
 
 
 class CreatePluginTest(unittest.TestCase):

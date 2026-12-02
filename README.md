@@ -269,10 +269,24 @@ Relancer `client-config` après avoir déplacé ou recréé l’environnement vi
 
 ```sh
 yamcps connectors list
+yamcps connectors search
+yamcps connectors search media
+yamcps connectors search rag --remote
 ```
 
-Afficher les connecteurs disponibles. Sans connecteur installé, le serveur
+`list` affiche les connecteurs installés. Sans connecteur installé, le serveur
 ne peut pas démarrer.
+
+`search` interroge l’index des plugins publiés : identifiant, package à installer,
+versions de yamcps acceptées, version du contrat, statut, description et dépôt.
+Chaque mot recherché doit apparaître dans l’identifiant, le nom, la description ou
+les mots-clés ; sans mot, tout l’index est affiché. Le statut vaut `installed`,
+`compatible`, `yamcps mismatch` (version de yamcps hors de la plage du plugin) ou
+`API <n> unsupported` (contrat trop récent : mettre à jour yamcps).
+
+Par défaut, la commande lit l’index livré avec yamcps, sans accès réseau.
+`--remote` télécharge la dernière version de l’index depuis GitHub ; `--index`
+lit un fichier JSON local ou une URL https. Ces deux options s’excluent.
 
 ### `doctor`
 
@@ -595,6 +609,11 @@ ci-dessous et la commande qui les corrige.
   que yamcps et consulter `yamcps connectors list`.
 - **Erreur de chargement ou d’enregistrement** : consulter stderr ; le diagnostic
   identifie le connecteur. Vérifier ses dépendances et sa configuration.
+- **`plugin API version N is not supported`** : le plugin implémente une version
+  du contrat que cette version de yamcps ne charge pas ; suivre l’indication du
+  message (mettre à jour yamcps ou le plugin).
+- **`does not declare api_version`** (avertissement) : le plugin est chargé comme
+  version 1 ; son auteur peut ajouter `api_version = 1` à la classe du connecteur.
 - **Port occupé** : choisir un autre port avec `--port` et adapter l’URL du client.
 - **Skill absent** : vérifier que son connecteur est sélectionné et que le client
   sait lire les ressources MCP ou l’extension Skills.
@@ -611,8 +630,11 @@ HTTP reste local par défaut ; toute écoute réseau via `--ip` nécessite un co
 | Plugins | Dépôt |
 | --- | --- |
 | Documents / RAG métier | [yamcps-docs](https://github.com/JoReci2/yamcps-docs) |
-| Sonarr, Radarr et Prowlarr | [yamcps-arr](https://github.com/JoReci2/yamcps-arr) |
+| Sonarr, Radarr, Prowlarr et Seerr | [yamcps-arr](https://github.com/JoReci2/yamcps-arr) |
 | Skills de développement | [yamcps-extras](https://github.com/JoReci2/yamcps-extras) |
+
+Cette liste est aussi disponible dans l’[index des plugins](src/yamcps/plugin-index.json), avec
+les versions de yamcps compatibles, et se consulte avec `yamcps connectors search`.
 
 ## Développement
 

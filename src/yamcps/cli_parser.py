@@ -256,10 +256,40 @@ def _connectors_parser(commands: Any) -> None:
         commands,
         "connectors",
         "Inspect installed connector plugins",
-        epilog="examples:\n  yamcps connectors list",
+        epilog=(
+            "examples:\n  yamcps connectors list\n  yamcps connectors search media\n"
+            "  yamcps connectors search rag --remote"
+        ),
     )
     actions = _commands(connectors, "action", "actions")
     _add(actions, "list", "List installed connectors and their entry points")
+    search = _add(
+        actions,
+        "search",
+        "Search the index of published yamcps plugins",
+        "Search the plugin index by id, package, description and keywords, and show "
+        "whether each plugin is compatible with this yamcps. The index bundled with "
+        "this release is used by default, without network access; --remote downloads "
+        "the latest index instead.",
+    )
+    search.add_argument(
+        "terms",
+        nargs="*",
+        default=[],
+        metavar="TERM",
+        help="Match plugins containing every TERM; omit to list them all",
+    )
+    source = search.add_mutually_exclusive_group()
+    source.add_argument(
+        "--remote",
+        action="store_true",
+        help="Download the latest index from the main branch of the yamcps repository",
+    )
+    source.add_argument(
+        "--index",
+        metavar="PATH_OR_URL",
+        help="Read the index from this JSON file or https URL",
+    )
 
 
 def _secrets_parser(commands: Any) -> None:

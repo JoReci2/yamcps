@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "plugins": [
+    {
+      "id": "arr",
+      "package": "yamcps-arr",
+      "description": "Unified Sonarr, Radarr, Prowlarr and Seerr connector",
+      "repository": "https://github.com/JoReci2/yamcps-arr",
+      "yamcps": ">=0.4.0,<0.5",
+      "api_version": 1,
+      "keywords": ["sonarr", "radarr", "prowlarr", "seerr", "media"]
+    },
+    {
+      "id": "docs",
+      "package": "yamcps-docs",
+      "description": "Local document retrieval (RAG) over PDF, Word, Excel and PowerPoint files",
+      "repository": "https://github.com/JoReci2/yamcps-docs",
+      "yamcps": ">=0.3.0,<0.4",
+      "api_version": 1,
+      "keywords": ["rag", "documents", "pdf", "docx", "xlsx", "pptx", "search"]
+    },
+    {
+      "id": "extras",
+      "package": "yamcps-extras",
+      "description": "Development skills for yamcps, without MCP tools or prompts",
+      "repository": "https://github.com/JoReci2/yamcps-extras",
+      "yamcps": ">=0.4.0,<0.6",
+      "api_version": 1,
+      "keywords": ["skills", "development", "plugin", "template"]
+    }
+  ]
+}

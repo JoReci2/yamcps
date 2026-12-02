@@ -482,6 +482,7 @@ from mcp.server import MCPServer
 
 class GitHubConnector:
     id = "github"
+    api_version = 1
 
     def register(self, server: MCPServer) -> None:
         @server.tool()
@@ -509,7 +510,8 @@ borne haute sur la prochaine version mineure, à relever après chaque nouvelle 
 yamcps : une borne `<0.5` empêche d’installer le plugin avec yamcps 0.5.
 
 La cible est une factory sans argument ; la classe ci-dessus convient directement. L’entry point
-doit porter le même nom que `id`. Préfixer outils et prompts par `github_` et choisir des URI
+doit porter le même nom que `id`. `api_version` déclare la version du contrat implémentée (voir
+[Version du contrat et compatibilité](#version-du-contrat-et-compatibilité)). Préfixer outils et prompts par `github_` et choisir des URI
 propres au connecteur. Les doublons sont des erreurs. L’enregistrement est synchrone ; les handlers
 peuvent être asynchrones. Les dépendances réseau doivent être créées et fermées dans les handlers ou
 via les mécanismes de contexte du SDK ; ne pas effectuer d’appel réseau à l’import. Les paramètres
@@ -528,7 +530,7 @@ point et fichiers de skills inclus dans le wheel.
 
 `yamcps new-plugin <id>` génère ce projet autonome dans `yamcps-<id>/` : `pyproject.toml` avec
 entry point, dépendance `yamcps>=0.5.0,<0.6` et configuration Ruff et mypy strict, package
-`yamcps_<id>` avec un connecteur minimal (outil `<id>_status`), skill `<id>-use`, tests
+`yamcps_<id>` avec un connecteur minimal (outil `<id>_status`, `api_version` courant), skill `<id>-use`, tests
 `unittest` basés sur `yamcps.testing` (contrat, appel en mémoire et en stdio), README conforme au
 modèle de `yamcps-extras` et `.gitignore`. La commande refuse un dossier existant. Les gabarits
 vivent dans `src/yamcps/templates/new_plugin` et sont rendus par `yamcps.scaffold` ;
@@ -548,7 +550,8 @@ qui l’utilise dans ses tests déclare `yamcps>=0.5` dans ses dépendances de d
 | API | Rôle |
 | --- | --- |
 | `assert_plugin_contract(id, secrets=, configs=, rag_dir=)` | Lance toutes les vérifications ci-dessous (asynchrone) |
-| `assert_entry_point(id)` | Entry point présent, factory sans argument, `id` identique, hooks synchrones et appariés |
+| `assert_entry_point(id)` | Entry point présent, factory sans argument, `id` identique, `api_version` déclaré et pris en charge, hooks synchrones et appariés |
+| `assert_api_version(connector)` | `api_version` déclaré explicitement et pris en charge par la version de yamcps installée |
 | `assert_no_network_on_import(id)` | Import et factory exécutés dans un interpréteur neuf où sockets et DNS sont bloqués |
 | `assert_skills(connector)` | Indexation des skills comme au démarrage : frontmatter, nom préfixé, refus des symlinks |
 | `assert_prefixed_names(server, id)` | Outils et prompts préfixés par `<id>_` (`demo-secrets` → `demo_secrets_`) |
@@ -925,13 +928,88 @@ Hatchling produit wheel et sdist. Les fichiers de skills doivent être inclus da
 plugin et accessibles depuis son installation, sans dépendre du répertoire courant. Le wheel
 `yamcps-demo` valide cette organisation.
 
-La version initiale est `0.1.0`. Toute modification incompatible du contrat exige une évolution de
-version et des contraintes des plugins. L’adaptateur Skills est isolé pour permettre son
+L’adaptateur Skills est isolé pour permettre son
 remplacement par une API native du SDK après validation de compatibilité.
 
 Pour les changements de protocole, de contrat ou de packaging, vérifier les intégrations en mémoire,
 stdio et HTTP local ainsi que l’installation des wheels hors du dépôt. Les tests couvrent notamment
 découverte sans import, doublons, contrats invalides, empreintes et refus des symlinks.
+
+### Version du contrat et compatibilité
+
+Deux informations distinctes décrivent la compatibilité d’un plugin :
+
+- **`api_version`**, attribut entier de la classe du connecteur, est la version du *contrat de
+  chargement* qu’il implémente : factory, `id`, `register()` et hooks facultatifs avec leurs
+  signatures et leur ordre d’appel. Le moteur la vérifie au chargement.
+- **La plage `yamcps>=…,<…`** du `pyproject.toml` couvre le reste de l’API Python utilisée
+  (`yamcps.testing`, `yamcps.rag`, `SecretSpec`…) et reste nécessaire pour pip.
+
+yamcps expose `yamcps.PLUGIN_API_VERSION` (version courante, actuellement `1`) et
+`yamcps.SUPPORTED_PLUGIN_API_VERSIONS` (versions chargeables, actuellement `(1,)`). Au chargement :
+
+| Déclaration du plugin | Comportement |
+| --- | --- |
+| `api_version` dans les versions prises en charge | Chargé normalement |
+| Absente (plugins antérieurs à yamcps 0.5.0) | Chargé comme version 1, avec un avertissement dans les logs |
+| Supérieure à la plus récente prise en charge | Erreur : mettre à jour yamcps |
+| Inférieure à la plus ancienne prise en charge | Erreur : mettre à jour le plugin |
+| Pas un entier strictement positif | Erreur de contrat |
+
+`yamcps.testing.assert_entry_point()` (et donc `assert_plugin_contract()`) exige une déclaration
+explicite : les nouveaux plugins et ceux qui adoptent le kit déclarent `api_version = 1`.
+L’attribut est ignoré par les versions de yamcps antérieures à 0.5.0 : un plugin peut le
+déclarer sans relever sa borne basse.
+
+Règles d’évolution du contrat :
+
+- Ajouter un hook **facultatif**, un champ optionnel ou une capacité détectée par `hasattr` ne
+  change pas `api_version`.
+- Supprimer ou rendre obligatoire un hook, changer une signature, l’ordre d’appel ou la sémantique
+  d’un hook existant incrémente `PLUGIN_API_VERSION`.
+- Lors d’un incrément, la version précédente reste dans `SUPPORTED_PLUGIN_API_VERSIONS` pendant au
+  moins une version mineure de yamcps (une version majeure après 1.0), le temps de migrer les
+  plugins ; son retrait est annoncé dans les notes de version.
+- La tolérance envers les plugins sans `api_version` pourra être retirée à la même occasion, avec
+  préavis dans les notes de version.
+
+Après 1.0, un plugin qui déclare une version prise en charge peut donc borner yamcps à la majeure
+(`yamcps>=1.2,<2`) au lieu de la mineure suivante. Avant 1.0, garder la borne haute sur la mineure
+suivante comme décrit plus haut.
+
+### Index des plugins
+
+`src/yamcps/plugin-index.json` recense les plugins publiés et alimente
+`yamcps connectors search`. La copie livrée avec yamcps est lue par défaut, sans réseau ;
+`--remote` télécharge explicitement la version de la branche `main`
+(`https://raw.githubusercontent.com/JoReci2/yamcps/main/src/yamcps/plugin-index.json`) et
+`--index` lit un fichier local ou une URL https. Aucun accès réseau n’a lieu à l’import ni
+sans l’une de ces options ; les tests remplacent l’ouverture d’URL et n’accèdent jamais au réseau.
+
+```json
+{
+  "format": 1,
+  "plugins": [
+    {
+      "id": "arr",
+      "package": "yamcps-arr",
+      "description": "Unified Sonarr, Radarr, Prowlarr and Seerr connector",
+      "repository": "https://github.com/JoReci2/yamcps-arr",
+      "yamcps": ">=0.4.0,<0.5",
+      "api_version": 1,
+      "keywords": ["sonarr", "radarr"]
+    }
+  ]
+}
+```
+
+`yamcps` reprend la plage de la dernière version publiée du plugin, limitée à des comparaisons
+numériques séparées par des virgules (`>=`, `<=`, `==`, `!=`, `>`, `<`). `keywords` est
+facultatif ; les clés inconnues sont ignorées et un `format` plus récent demande de mettre à jour
+yamcps. Pour référencer un plugin ou mettre à jour ses bornes, ouvrir une pull request modifiant
+ce fichier ; `tests/test_plugin_index.py` valide l’index livré. Le statut affiché par la commande
+vaut `installed`, `compatible`, `yamcps mismatch` (version installée hors plage),
+`API <n> unsupported` ou `unknown` (version de yamcps non numérique).
 
 ## Recherche documentaire et RAG local
 

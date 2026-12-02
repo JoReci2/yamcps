@@ -2,7 +2,7 @@
 
 The helpers build an in-memory server with fake secrets, configuration and vault,
 connect a real MCP client to it, and check the connector contract (entry point,
-identifier, zero-argument factory, name prefixes, skills, no network at import).
+identifier, zero-argument factory, contract version, name prefixes, skills, no network at import).
 
 Assertions raise ``AssertionError``, so they work with pytest as well as with
 ``unittest.TestCase`` and ``unittest.IsolatedAsyncioTestCase``. This module is never
@@ -30,6 +30,7 @@ Example:
 
 from yamcps.testing._client import PluginClient, connect
 from yamcps.testing._contracts import (
+    assert_api_version,
     assert_entry_point,
     assert_no_network_on_import,
     assert_plugin_contract,
@@ -48,6 +49,7 @@ from yamcps.testing._fixtures import (
 
 __all__ = [
     "PluginClient",
+    "assert_api_version",
     "assert_entry_point",
     "assert_no_network_on_import",
     "assert_plugin_contract",
