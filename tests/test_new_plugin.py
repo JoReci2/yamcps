@@ -69,6 +69,7 @@ class RenderFilesTest(unittest.TestCase):
         self.assertEqual(project["name"], "yamcps-my-api")
         self.assertEqual(project["dependencies"], [YAMCPS_REQUIREMENT])
         self.assertEqual(YAMCPS_REQUIREMENT, "yamcps>=0.5.0,<0.6")
+        self.assertEqual(project["keywords"], ["yamcps", "yamcps-api-1"])
         self.assertEqual(
             project["entry-points"]["yamcps.connectors"], {"my-api": "yamcps_my_api:MyApiConnector"}
         )
@@ -81,6 +82,7 @@ class RenderFilesTest(unittest.TestCase):
         self.assertIn("from yamcps.testing import assert_plugin_contract", tests)
         self.assertIn('assert_plugin_contract("my-api")', tests)
         self.assertIn("async def my_api_status()", self.files["src/yamcps_my_api/__init__.py"])
+        self.assertIn("    api_version = 1\n", self.files["src/yamcps_my_api/__init__.py"])
 
 
 class CreatePluginTest(unittest.TestCase):

@@ -5,10 +5,11 @@ import logging
 import os
 import shlex
 import sys
+from importlib.metadata import EntryPoint, distributions
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from yamcps.cli_parser import build_parser
+from yamcps.cli_parser import build_parser, package_version
 from yamcps.client_config import (
     TOKEN_INPUT_ID,
     TOKEN_PLACEHOLDER,
@@ -29,7 +30,7 @@ from yamcps.configs import (
     configure_configs,
     prepare_configs,
 )
-from yamcps.connectors import ConnectorError, discover, load
+from yamcps.connectors import ConnectorError, discover, entry_point_api_version, load
 from yamcps.doctor import diagnose, exit_code
 from yamcps.editor import EditorError, edit_configs, edit_secrets
 from yamcps.http_auth import (
@@ -49,6 +50,17 @@ from yamcps.onboarding import (
     initialize_vault,
     requirements_for_configs,
 )
+from yamcps.plugin_manager import PluginManagerError
+from yamcps.plugin_manager import install as install_plugins
+from yamcps.plugin_manager import uninstall as uninstall_plugins
+from yamcps.plugin_search import (
+    PackageIndex,
+    PluginSearchError,
+    normalize,
+    pip_settings,
+    yamcps_requirement,
+)
+from yamcps.plugin_search import search as search_plugins
 from yamcps.rag.download import ModelDownloadError, download_model
 from yamcps.scaffold import ScaffoldError, create_plugin
 from yamcps.secrets import SecretError, SecretSpec
@@ -261,6 +273,84 @@ def _manage_configs(args: argparse.Namespace) -> None:
         configure_configs(load([args.connector])[0], store, name=args.name)
 
 
+def _search_plugins(args: argparse.Namespace) -> None:
+    settings = pip_settings()
+    indexes = [PackageIndex(config, cert=settings.cert) for config in settings.indexes]
+    hosts = ", ".join(index.host for index in indexes)
+    console(sys.stderr).print(f"Searching {hosts}...", style="dim")
+    term = " ".join(args.terms)
+    found = search_plugins(indexes, term)
+    installed = {normalize(dist.metadata["Name"] or "") for dist in distributions()}
+    current = package_version()
+    listing(
+        ["Package", "Version", "yamcps", "Status", "Description", "Index"],
+        [
+            [
+                plugin.package,
+                plugin.version or "-",
+                _range_text(plugin.yamcps),
+                plugin.status(current, installed),
+                plugin.summary,
+                plugin.index,
+            ]
+            for plugin in found
+        ],
+    )
+    if not found:
+        console(sys.stderr).print(f"No plugin matches {term!r}.", style="yellow")
+
+
+def _install_plugins(args: argparse.Namespace) -> None:
+    loaded = install_plugins(args.names, upgrade=args.upgrade)
+    output = console(sys.stderr)
+    for identifier in loaded:
+        output.print(f"Connector {identifier} is installed.", style="green")
+        output.print(f"  Check it: yamcps doctor --connector {identifier}")
+    if len(loaded) < len(args.names):
+        output.print(
+            "Some packages expose no connector with the expected id; "
+            "check them with yamcps connectors list.",
+            style="yellow",
+        )
+    output.print("Restart the server to load new plugins.")
+
+
+def _api_text(api_version: int | None) -> str:
+    return "-" if api_version is None else str(api_version)
+
+
+def _range_text(requirement: str | None) -> str:
+    return "-" if requirement is None else requirement or "any"
+
+
+def _connector_row(name: str, entry: EntryPoint) -> list[str]:
+    requires = entry.dist.requires if entry.dist is not None else None
+    return [
+        name,
+        entry.value,
+        _api_text(entry_point_api_version(entry)),
+        _range_text(yamcps_requirement(requires or [])),
+    ]
+
+
+def _connectors(args: argparse.Namespace) -> None:
+    if args.action == "search":
+        _search_plugins(args)
+    elif args.action == "install":
+        _install_plugins(args)
+    elif args.action == "uninstall":
+        removed = uninstall_plugins(args.names, assume_yes=args.yes)
+        console(sys.stderr).print(
+            f"Uninstalled {', '.join(removed)}. Restart the server.", style="green"
+        )
+    else:
+        listing(
+            ["Connector", "Entry point", "API", "yamcps"],
+            [_connector_row(name, entry) for name, entry in sorted(discover().items())],
+            plain_headers=False,
+        )
+
+
 def _new_plugin(args: argparse.Namespace) -> None:
     target = create_plugin(args.name, args.directory.expanduser())
     print(f"Created {target}")
@@ -295,11 +385,7 @@ def main() -> None:
             _doctor(args)
             return
         if args.command == "connectors":
-            listing(
-                ["Connector", "Entry point"],
-                [[name, entry.value] for name, entry in sorted(discover().items())],
-                plain_headers=False,
-            )
+            _connectors(args)
             return
         if args.command == "secrets":
             _manage_secrets(args)
@@ -338,5 +424,7 @@ def main() -> None:
         ClientConfigError,
         HttpSecurityError,
         ScaffoldError,
+        PluginSearchError,
+        PluginManagerError,
     ) as exc:
         parser.exit(2, f"yamcps: {exc}\n")

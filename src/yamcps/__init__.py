@@ -2,6 +2,8 @@
 
 from yamcps.configs import ConfigError, ConfigSpec, ConfigStore, ConnectorConfigs
 from yamcps.connectors import (
+    PLUGIN_API_VERSION,
+    SUPPORTED_PLUGIN_API_VERSIONS,
     ConditionalSecretRequirements,
     ConfigProvider,
     Connector,
@@ -15,6 +17,8 @@ from yamcps.secrets import BasicAuth, ConnectorSecrets, SecretError, SecretSpec,
 
 __all__ = [
     "Connector",
+    "PLUGIN_API_VERSION",
+    "SUPPORTED_PLUGIN_API_VERSIONS",
     "ConditionalSecretRequirements",
     "ConfigProvider",
     "ConfigSpec",

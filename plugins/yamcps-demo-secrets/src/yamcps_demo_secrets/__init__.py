@@ -12,6 +12,7 @@ class DemoSecretsConnector:
     """Exercise the local vault with a token and Basic Auth credentials."""
 
     id = "demo-secrets"
+    api_version = 1
 
     def __init__(self) -> None:
         """Create an unconfigured connector without reading credentials."""

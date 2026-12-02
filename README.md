@@ -64,7 +64,8 @@ python3 -m venv .venv
 .venv/bin/python -m pip install yamcps
 ```
 
-Installer ensuite au moins un connecteur dans ce même environnement, selon les
+Installer ensuite au moins un connecteur dans ce même environnement, par exemple
+avec `yamcps connectors search` puis `yamcps connectors install <nom>`, ou selon les
 instructions de son dépôt. Yamcps fournit le serveur ; les connecteurs fournissent
 les outils et ressources utilisables par votre assistant.
 
@@ -241,8 +242,8 @@ Dans un terminal, les listes sont présentées en tableaux colorés ; les assist
 la saisie. La configuration affiche aussi le défaut déclaré et la valeur actuelle
 (ou le défaut utilisé à la saisie). Les secrets restent masqués. Définir `NO_COLOR=1`
 pour désactiver les couleurs. Les sorties redirigées ne contiennent pas de codes
-couleur : `connectors list` conserve ses lignes nom/entry point séparées par une
-tabulation et `secrets list` conserve un nom par ligne.
+couleur : `connectors list` garde une ligne par connecteur (nom, entry point,
+version de l’API et versions de yamcps compatibles séparés par une tabulation) et `secrets list` conserve un nom par ligne.
 
 ### `client-config`
 
@@ -269,10 +270,48 @@ Relancer `client-config` après avoir déplacé ou recréé l’environnement vi
 
 ```sh
 yamcps connectors list
+yamcps connectors search
+yamcps connectors search media
+yamcps connectors install arr
+yamcps connectors install 'arr>=0.3' --upgrade
+yamcps connectors uninstall arr
 ```
 
-Afficher les connecteurs disponibles. Sans connecteur installé, le serveur
+`list` affiche les connecteurs installés, leur entry point, la version de l’API
+du contrat qu’ils déclarent (mot-clé `yamcps-api-<n>` de leur package, `-` si
+absent) et les versions de yamcps compatibles selon leur `Requires-Dist` (`any`
+sans borne), sans importer les plugins. Sans connecteur installé, le serveur
 ne peut pas démarrer.
+
+`search`, `install` et `uninstall` cherchent, installent et désinstallent des
+plugins `yamcps-*`. Ces trois actions utilisent les dépôts de paquets déjà configurés pour
+pip : PyPI par défaut, ou le dépôt interne défini par `index-url`/`extra-index-url`
+dans `pip.conf` ou par `PIP_INDEX_URL`. Aucune option propre à yamcps n’est
+nécessaire : configurer pip suffit, identifiants et certificat compris.
+
+`search` affiche le package, sa dernière version, les versions de yamcps
+acceptées, le statut, la description et l’index ; installer ensuite le plugin
+avec `install`. Chaque mot recherché doit apparaître dans le nom, la
+description ou les mots-clés ; sans mot, tous les plugins sont affichés. Le statut
+vaut `installed`, `compatible`, `yamcps mismatch` (version de yamcps hors de la
+plage du plugin), `API <n> unsupported` (contrat trop récent : mettre à jour
+yamcps) ou `unknown` (informations absentes des métadonnées). La recherche accède
+au réseau et peut prendre quelques secondes sur PyPI.
+
+`install` accepte l’identifiant du connecteur (`arr`) ou le nom du package
+(`yamcps-arr`), avec une plage de versions facultative, et lance `pip install`
+avec l’interpréteur de yamcps. La version de yamcps en cours est verrouillée : un
+plugin qui en exige une autre échoue au lieu de remplacer le serveur ; pip peut
+alors choisir une version plus ancienne du plugin dont les bornes conviennent.
+`--upgrade` met à jour un plugin déjà installé. Chemins, URL et options pip sont
+refusés. La commande indique ensuite `yamcps doctor --connector <id>` pour
+vérifier secrets et paramètres.
+
+`uninstall` lance `pip uninstall` (confirmation de pip, sauf avec `-y`). Les
+secrets et paramètres du connecteur restent dans le coffre et le fichier de
+configuration. Redémarrer le serveur après une installation ou une
+désinstallation. Dans un environnement créé par `uv`, sans pip, utiliser
+`uv pip install` ou `uv pip uninstall`.
 
 ### `doctor`
 
@@ -595,6 +634,11 @@ ci-dessous et la commande qui les corrige.
   que yamcps et consulter `yamcps connectors list`.
 - **Erreur de chargement ou d’enregistrement** : consulter stderr ; le diagnostic
   identifie le connecteur. Vérifier ses dépendances et sa configuration.
+- **`plugin API version N is not supported`** : le plugin implémente une version
+  du contrat que cette version de yamcps ne charge pas ; suivre l’indication du
+  message (mettre à jour yamcps ou le plugin).
+- **`does not declare api_version`** (avertissement) : le plugin est chargé comme
+  version 1 ; son auteur peut ajouter `api_version = 1` à la classe du connecteur.
 - **Port occupé** : choisir un autre port avec `--port` et adapter l’URL du client.
 - **Skill absent** : vérifier que son connecteur est sélectionné et que le client
   sait lire les ressources MCP ou l’extension Skills.
@@ -611,8 +655,11 @@ HTTP reste local par défaut ; toute écoute réseau via `--ip` nécessite un co
 | Plugins | Dépôt |
 | --- | --- |
 | Documents / RAG métier | [yamcps-docs](https://github.com/JoReci2/yamcps-docs) |
-| Sonarr, Radarr et Prowlarr | [yamcps-arr](https://github.com/JoReci2/yamcps-arr) |
+| Sonarr, Radarr, Prowlarr et Seerr | [yamcps-arr](https://github.com/JoReci2/yamcps-arr) |
 | Skills de développement | [yamcps-extras](https://github.com/JoReci2/yamcps-extras) |
+
+Les plugins publiés se recherchent avec `yamcps connectors search` et s’installent avec
+`yamcps connectors install <nom>`.
 
 ## Développement
 

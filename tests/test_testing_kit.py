@@ -40,6 +40,7 @@ class FakeEntryPoint:
 
 class Valid:
     id = "valid"
+    api_version = 1
 
     def register(self, server: MCPServer) -> None:
         pass
