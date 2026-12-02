@@ -103,10 +103,14 @@ python -m build plugins/yamcps-demo-rag --outdir plugins/yamcps-demo-rag/dist
 Adapter les vérifications au changement ; une modification documentaire seule
 requiert surtout la validation des liens et des exemples. Signaler les contrôles
 non exécutés, leurs raisons et les échecs restants. Radon, Bandit et
-Coverage sont des exigences de validation locale et doivent être installés
-séparément de l’extra `dev`. Le workflow `.github/workflows/workflow.yaml` publie uniquement le package de base
-`yamcps` à la publication d’une release. Exécuter les contrôles de développement
-en local ; ne pas ajouter de publication automatique des plugins.
+Coverage doivent être installés séparément de l’extra `dev`.
+
+Le workflow `.github/workflows/ci.yaml` rejoue ces contrôles sur chaque pull request
+vers `main` et chaque push sur `main` (Python 3.12 et 3.13, plus la construction des
+distributions). Il ne remplace pas la validation locale avant de pousser. Le garder
+synchronisé avec les commandes ci-dessus. Le workflow `.github/workflows/workflow.yaml`
+publie uniquement le package de base `yamcps` à la publication d’une release ; ne pas
+ajouter de publication automatique des plugins.
 
 ## Documentation et livraison
 

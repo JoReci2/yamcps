@@ -99,3 +99,39 @@ class BuildVersionTests(unittest.TestCase):
                         text=True,
                     )
                     verify(output, tag)
+
+    def test_commits_after_development_tag_still_build(self):
+        """Regression: a commit after a tag such as v0.4.2dev1 must stay buildable."""
+        project = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "project"
+            root.mkdir()
+            for name in ("pyproject.toml", "README.md", "LICENSE"):
+                shutil.copy2(project / name, root / name)
+            shutil.copytree(
+                project / "src", root / "src", ignore=shutil.ignore_patterns("__pycache__")
+            )
+            env = {
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith("SETUPTOOLS_SCM_")
+            }
+            env.update(
+                GIT_AUTHOR_NAME="Test",
+                GIT_AUTHOR_EMAIL="test@example.com",
+                GIT_COMMITTER_NAME="Test",
+                GIT_COMMITTER_EMAIL="test@example.com",
+            )
+
+            def run(*args):
+                subprocess.run(args, cwd=root, env=env, check=True, capture_output=True, text=True)
+
+            run("git", "init")
+            run("git", "add", ".")
+            run("git", "commit", "-m", "Initial package")
+            run("git", "tag", "v0.4.2dev1")
+            run("git", "commit", "--allow-empty", "-m", "Work after the tag")
+            output = root / "dist"
+            run(sys.executable, "-m", "build", "--wheel", "--no-isolation", "--outdir", str(output))
+            wheel = next(output.glob("*.whl")).name
+            self.assertTrue(wheel.startswith("yamcps-0.4.2.dev1+g"), wheel)
