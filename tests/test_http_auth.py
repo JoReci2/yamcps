@@ -5,13 +5,23 @@ import io
 import logging
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import httpx2
 
 from yamcps.cli import main
-from yamcps.http_auth import BearerMiddleware, load_bearer_token, run_authenticated_http
+from yamcps.http_auth import (
+    BearerMiddleware,
+    _fingerprint,
+    is_weak_token,
+    load_bearer_token,
+    rotate_bearer_token,
+    run_authenticated_http,
+    token_created_at,
+    token_warnings,
+)
 from yamcps.onboarding import initialize_vault
 from yamcps.secrets import SecretError
 from yamcps.vault import Vault
@@ -156,3 +166,163 @@ class BearerConfigurationTests(unittest.TestCase):
             log_config=None,
             access_log=False,
         )
+
+
+TOKEN_KEY = "YAMCPS_YAMCPS_SERVER_BEARER_TOKEN"
+NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+
+
+def dated_values(token, stamp):
+    return {TOKEN_KEY: token, TOKEN_KEY + "_CREATED_AT": f"{stamp} {_fingerprint(token)}"}
+
+
+class RotationTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.vault = Vault(self.root / "nested" / "vault", self.root / "nested" / "key")
+
+    def test_rotation_initializes_vault_and_records_date(self):
+        token = rotate_bearer_token(self.vault, now=NOW)
+        self.assertFalse(is_weak_token(token))
+        self.assertEqual(load_bearer_token(self.vault), token)
+        values = self.vault.values()
+        self.assertEqual(token_created_at(values), NOW)
+        self.assertNotIn(token.encode(), self.vault.path.read_bytes())
+        self.assertEqual(token_warnings(values, max_age_days=90, now=NOW), [])
+
+    def test_rotation_replaces_previous_token_and_keeps_other_secrets(self):
+        initialize_vault(self.vault)
+        self.vault.set("demo", "token", "unrelated")
+        first = rotate_bearer_token(self.vault, now=NOW - timedelta(days=200))
+        second = rotate_bearer_token(self.vault, now=NOW)
+        self.assertNotEqual(first, second)
+        values = self.vault.values()
+        self.assertEqual(values["YAMCPS_DEMO_TOKEN"], "unrelated")
+        self.assertEqual(values[TOKEN_KEY], second)
+        self.assertEqual(token_created_at(values), NOW)
+
+    def test_date_of_manually_replaced_token_is_unknown(self):
+        rotate_bearer_token(self.vault, now=NOW)
+        self.vault.set("yamcps-server", "bearer-token", "M4nually-set-token-with-enough-chars")
+        values = self.vault.values()
+        self.assertIsNone(token_created_at(values))
+        warnings = token_warnings(values, max_age_days=90, now=NOW)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("creation date is unknown", warnings[0])
+        self.assertEqual(token_warnings(values, max_age_days=0, now=NOW), [])
+
+    def test_invalid_or_naive_dates_are_unknown(self):
+        for stamp in ("not-a-date", "2026-01-01T00:00:00"):
+            with self.subTest(stamp=stamp):
+                self.assertIsNone(token_created_at(dated_values("x" * 40, stamp)))
+        self.assertIsNone(token_created_at({}))
+
+    def test_short_and_old_token_warnings_hide_value(self):
+        rotate_bearer_token(self.vault, now=NOW - timedelta(days=120))
+        values = self.vault.values()
+        warnings = token_warnings(values, max_age_days=90, now=NOW)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("120 days old (limit: 90)", warnings[0])
+        self.assertNotIn(values[TOKEN_KEY], warnings[0])
+        self.assertEqual(token_warnings(values, max_age_days=180, now=NOW), [])
+        warnings = token_warnings({TOKEN_KEY: "short-token"}, max_age_days=0, now=NOW)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("weak", warnings[0])
+        self.assertIn("yamcps secrets rotate-token", warnings[0])
+        self.assertNotIn("short-token", warnings[0])
+        self.assertTrue(is_weak_token("a" * 40))
+
+
+class RotationCliTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.vault = Vault(self.root / "vault", self.root / "key")
+        self.log = self.root / "yamcps.log"
+        root = logging.getLogger()
+        handlers, level = root.handlers[:], root.level
+        self.addCleanup(setattr, root, "handlers", handlers)
+        self.addCleanup(root.setLevel, level)
+
+    def run_cli(self, *argv):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        code = 0
+        with (
+            patch("sys.argv", ["yamcps", "--log-path", str(self.log), *argv]),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            try:
+                main()
+            except SystemExit as exc:
+                code = exc.code
+            finally:
+                for handler in logging.getLogger().handlers:
+                    handler.close()
+                logging.getLogger().handlers = []
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def vault_args(self):
+        return ["--vault", str(self.vault.path), "--key-file", str(self.vault.key_file)]
+
+    def test_rotate_token_prints_token_once_and_never_logs_it(self):
+        code, stdout, stderr = self.run_cli("secrets", "rotate-token", *self.vault_args())
+        self.assertEqual(code, 0)
+        token = stdout.strip()
+        self.assertEqual(stdout, token + "\n")
+        self.assertEqual(load_bearer_token(self.vault), token)
+        self.assertIn("shown only once", stderr)
+        self.assertNotIn(token, stderr)
+        self.assertNotIn(token, self.log.read_text(encoding="utf-8"))
+        self.assertIsNotNone(token_created_at(self.vault.values()))
+
+    def test_rotate_token_rejects_partial_vault_options(self):
+        code, stdout, stderr = self.run_cli(
+            "secrets", "rotate-token", "--vault", str(self.vault.path)
+        )
+        self.assertEqual((code, stdout), (2, ""))
+        self.assertIn("--key-file", stderr)
+        self.assertFalse(self.vault.path.exists())
+
+    def serve_http(self, *options):
+        with (
+            patch("yamcps.cli.create_server"),
+            patch("yamcps.cli.run_authenticated_http") as run,
+        ):
+            result = self.run_cli("serve", "--transport", "http", *self.vault_args(), *options)
+        return result, run
+
+    def test_serve_warns_on_weak_and_undated_token(self):
+        initialize_vault(self.vault)
+        self.vault.set("yamcps-server", "bearer-token", "weak-token")
+        (code, _, stderr), run = self.serve_http()
+        self.assertEqual(code, 0)
+        run.assert_called_once()
+        self.assertIn("WARNING yamcps.cli: HTTP Bearer token is weak", stderr)
+        self.assertIn("creation date is unknown", stderr)
+        self.assertNotIn("weak-token", stderr)
+        self.assertNotIn("weak-token", self.log.read_text(encoding="utf-8"))
+
+    def test_serve_warns_on_old_token_with_configurable_threshold(self):
+        rotate_bearer_token(self.vault, now=datetime.now(UTC) - timedelta(days=40))
+        (_, _, stderr), _ = self.serve_http("--token-max-age", "30")
+        self.assertIn("days old (limit: 30)", stderr)
+        (_, _, stderr), _ = self.serve_http()
+        self.assertNotIn("WARNING", stderr)
+        (_, _, stderr), _ = self.serve_http("--token-max-age", "0")
+        self.assertNotIn("WARNING", stderr)
+
+    def test_invalid_token_max_age_is_usage_error(self):
+        for value in ("-1", "soon"):
+            with self.subTest(value=value):
+                (code, _, stderr), run = self.serve_http("--token-max-age", value)
+                self.assertEqual(code, 2)
+                self.assertIn("--token-max-age", stderr)
+                run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -359,8 +359,26 @@ utilisent `hmac.compare_digest` sur des empreintes SHA-256 de longueur fixe.
 Les réponses 401 ne contiennent aucune valeur reçue. Les logs d’accès Uvicorn
 sont désactivés et sa configuration préserve les handlers stderr/fichier de la CLI.
 
+`yamcps secrets rotate-token` appelle `rotate_bearer_token(vault)` : la valeur
+provient de `secrets.token_urlsafe(32)` et est enregistrée, avec la clé
+`YAMCPS_YAMCPS_SERVER_BEARER_TOKEN_CREATED_AT`, dans une seule transaction du
+coffre. Cette clé contient la date ISO 8601 UTC suivie des 16 premiers caractères
+hexadécimaux du SHA-256 du token ; `token_created_at` ignore une date dont
+l’empreinte ne correspond plus au token courant (remplacement par `secrets set`
+ou l’éditeur). Le token est imprimé une seule fois sur stdout avec `print`, jamais
+via `logging`.
+
+`is_weak_token` (moins de `MIN_TOKEN_LENGTH` = 32 caractères ou de
+`MIN_TOKEN_DISTINCT` = 10 caractères distincts) et `token_warnings` sont la source
+unique des règles de robustesse et d’âge : `serve --transport http` journalise
+leurs avertissements au niveau WARNING avant la composition du serveur, selon
+`--token-max-age` (défaut `DEFAULT_TOKEN_MAX_AGE_DAYS` = 90, `0` désactive l’âge),
+et `yamcps doctor` les reprend avec le seuil par défaut. Ces avertissements ne
+bloquent pas le démarrage et ne contiennent aucune valeur.
+
 Ce token statique partagé ne fournit ni OAuth, ni comptes utilisateurs, ni scopes,
-ni expiration automatique. Le renouvellement nécessite un redémarrage. Cette
+ni expiration automatique : l’âge déclenche seulement un avertissement. Le
+renouvellement nécessite un redémarrage. Cette
 exigence change le démarrage des clients HTTP existants : configurer le coffre
 et l’en-tête client avant de migrer. Pour les intégrations Python, `create_server`
 compose le serveur sans configurer le transport : utiliser

@@ -33,7 +33,13 @@ from yamcps.configs import (
 from yamcps.connectors import ConnectorError, discover, load
 from yamcps.doctor import diagnose, exit_code
 from yamcps.editor import EditorError, edit_configs, edit_secrets
-from yamcps.http_auth import load_bearer_token, run_authenticated_http
+from yamcps.http_auth import (
+    DEFAULT_TOKEN_MAX_AGE_DAYS,
+    load_bearer_token,
+    rotate_bearer_token,
+    run_authenticated_http,
+    token_warnings,
+)
 from yamcps.onboarding import (
     configure_secrets,
     default_vault,
@@ -62,6 +68,16 @@ def _positive_bytes(value: str) -> int:
     if size <= 0:
         raise argparse.ArgumentTypeError("rotation must be a positive number of bytes")
     return size
+
+
+def _max_age_days(value: str) -> int:
+    try:
+        days = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("--token-max-age must be a number of days") from exc
+    if days < 0:
+        raise argparse.ArgumentTypeError("--token-max-age must be 0 or more days")
+    return days
 
 
 def _log_options(parser: argparse.ArgumentParser) -> None:
@@ -145,6 +161,7 @@ def _client_config(args: argparse.Namespace) -> None:
     location = vault[0] if vault else str(default_vault().path)
     vault_args = ["--vault", vault[0], "--key-file", vault[1]] if vault else []
     secret = [*prefix, "secrets", "set", "--connector", "yamcps-server", "--name", "bearer-token"]
+    rotate = [*prefix, "secrets", "rotate-token"]
     usage = (
         f"VS Code prompts for it through the {TOKEN_INPUT_ID!r} input."
         if args.format == "vscode"
@@ -153,8 +170,10 @@ def _client_config(args: argparse.Namespace) -> None:
     print(
         "Start the server in a terminal and keep it open:\n"
         f"  {_command_line([command, *prefix, *serve], windows=windows)}\n"
-        f"The Bearer token is stored encrypted in {location} and is never printed. "
-        "Configure it with:\n"
+        f"The Bearer token is stored encrypted in {location} and is never printed here. "
+        "Generate a random one (shown once) with:\n"
+        f"  {_command_line([command, *rotate, *vault_args], windows=windows)}\n"
+        "or type your own with:\n"
         f"  {_command_line([command, *secret, *vault_args], windows=windows)}\n{usage}",
         file=sys.stderr,
     )
@@ -175,9 +194,56 @@ def _doctor(args: argparse.Namespace) -> None:
         raise SystemExit(code)
 
 
+def _rotate_token(vault: Vault) -> None:
+    token = rotate_bearer_token(vault)
+    print(token, flush=True)
+    print(
+        f"New HTTP Bearer token stored in {vault.path}. It is shown only once: copy it into "
+        "your MCP clients now, then restart any running 'yamcps serve --transport http'. "
+        "The previous token no longer works after the restart.",
+        file=sys.stderr,
+    )
+
+
+def _http_token(vault: Vault, max_age_days: int) -> str:
+    token = load_bearer_token(vault)
+    for message in token_warnings(vault.values(), max_age_days=max_age_days):
+        logging.getLogger(__name__).warning(message)
+    return token
+
+
+def _set_secret(args: argparse.Namespace, vault: Vault) -> None:
+    if args.name and args.connector not in discover():
+        specs = [SecretSpec(args.name)]
+    else:
+        connector = load([args.connector])[0]
+        conditional = getattr(connector, "required_secrets_for_configs", None) is not None
+        if args.name and not conditional:
+            specs = [SecretSpec(args.name)]
+        else:
+            configs = (
+                prepare_configs(
+                    [connector], ConfigStore(args.config_file), interactive=sys.stdin.isatty()
+                )
+                if conditional
+                else {}
+            )
+            specs = requirements_for_configs(connector, ConnectorConfigs(connector.id, configs))
+            if args.name:
+                specs = [spec for spec in specs if spec.name == args.name]
+                if not specs:
+                    raise SecretError(
+                        f"Secret {args.name!r} is inactive or undeclared for the "
+                        "resolved configuration"
+                    )
+    configure_secrets(args.connector, specs, vault)
+
+
 def _manage_secrets(args: argparse.Namespace) -> None:
     vault = _select_vault(args)
-    if args.action == "edit":
+    if args.action == "rotate-token":
+        _rotate_token(vault)
+    elif args.action == "edit":
         connector = load([args.connector])[0] if args.connector else None
         changed = edit_secrets(vault, connector)
         console(sys.stderr).print("Saved." if changed else "No changes saved.", style="green")
@@ -188,30 +254,7 @@ def _manage_secrets(args: argparse.Namespace) -> None:
     elif args.action == "delete":
         vault.delete(args.connector, args.name)
     else:
-        if args.name and args.connector not in discover():
-            specs = [SecretSpec(args.name)]
-        else:
-            connector = load([args.connector])[0]
-            conditional = getattr(connector, "required_secrets_for_configs", None) is not None
-            if args.name and not conditional:
-                specs = [SecretSpec(args.name)]
-            else:
-                configs = (
-                    prepare_configs(
-                        [connector], ConfigStore(args.config_file), interactive=sys.stdin.isatty()
-                    )
-                    if conditional
-                    else {}
-                )
-                specs = requirements_for_configs(connector, ConnectorConfigs(connector.id, configs))
-                if args.name:
-                    specs = [spec for spec in specs if spec.name == args.name]
-                    if not specs:
-                        raise SecretError(
-                            f"Secret {args.name!r} is inactive or undeclared for the "
-                            "resolved configuration"
-                        )
-        configure_secrets(args.connector, specs, vault)
+        _set_secret(args, vault)
 
 
 def _list_configs(args: argparse.Namespace, store: ConfigStore) -> None:
@@ -266,6 +309,16 @@ def main() -> None:
     connectors = commands.add_parser("connectors").add_subparsers(dest="action", required=True)
     connectors.add_parser("list")
     secrets = commands.add_parser("secrets").add_subparsers(dest="action", required=True)
+    rotate = secrets.add_parser(
+        "rotate-token",
+        help="Generate a new random HTTP Bearer token and print it once",
+        description=(
+            "Replace the HTTP Bearer token with a strong random value, store it in the "
+            "encrypted vault with its creation date and print it once on stdout. The token "
+            "is never logged. Restart the HTTP server and update clients afterwards."
+        ),
+    )
+    _vault_options(rotate)
     for action in ("init", "set", "delete", "list", "edit"):
         subcommand = secrets.add_parser(action)
         _vault_options(subcommand)
@@ -337,8 +390,8 @@ def main() -> None:
     serve = commands.add_parser(
         "serve",
         epilog=(
-            "HTTP requires a Bearer token in the encrypted vault. Configure it with: "
-            "yamcps secrets set --connector yamcps-server --name bearer-token"
+            "HTTP requires a Bearer token in the encrypted vault. Generate one with: "
+            "yamcps secrets rotate-token"
         ),
     )
     serve.add_argument(
@@ -356,6 +409,16 @@ def main() -> None:
     )
     serve.add_argument(
         "--debug", action="store_true", help="Enable detailed engine and connector logs"
+    )
+    serve.add_argument(
+        "--token-max-age",
+        type=_max_age_days,
+        default=DEFAULT_TOKEN_MAX_AGE_DAYS,
+        metavar="DAYS",
+        help=(
+            "Warn at HTTP startup when the Bearer token is older than DAYS "
+            f"(default: {DEFAULT_TOKEN_MAX_AGE_DAYS}; 0 disables the age check)"
+        ),
     )
     _log_options(serve)
     _vault_options(serve)
@@ -393,7 +456,7 @@ def main() -> None:
         if not 1 <= args.port <= 65535:
             parser.error("--port must be between 1 and 65535")
         vault = _select_vault(args)
-        token = load_bearer_token(vault) if args.transport == "http" else ""
+        token = _http_token(vault, args.token_max_age) if args.transport == "http" else ""
         server = create_server(
             args.connector,
             vault=vault,
