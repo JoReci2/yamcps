@@ -5,7 +5,7 @@ import logging
 import os
 import shlex
 import sys
-from importlib.metadata import distributions
+from importlib.metadata import EntryPoint, distributions
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -58,6 +58,7 @@ from yamcps.plugin_search import (
     PluginSearchError,
     normalize,
     pip_settings,
+    yamcps_requirement,
 )
 from yamcps.plugin_search import search as search_plugins
 from yamcps.rag.download import ModelDownloadError, download_model
@@ -287,7 +288,7 @@ def _search_plugins(args: argparse.Namespace) -> None:
             [
                 plugin.package,
                 plugin.version or "-",
-                "-" if plugin.yamcps is None else plugin.yamcps or "any",
+                _range_text(plugin.yamcps),
                 plugin.status(current, installed),
                 plugin.summary,
                 plugin.index,
@@ -318,6 +319,20 @@ def _api_text(api_version: int | None) -> str:
     return "-" if api_version is None else str(api_version)
 
 
+def _range_text(requirement: str | None) -> str:
+    return "-" if requirement is None else requirement or "any"
+
+
+def _connector_row(name: str, entry: EntryPoint) -> list[str]:
+    requires = entry.dist.requires if entry.dist is not None else None
+    return [
+        name,
+        entry.value,
+        _api_text(entry_point_api_version(entry)),
+        _range_text(yamcps_requirement(requires or [])),
+    ]
+
+
 def _connectors(args: argparse.Namespace) -> None:
     if args.action == "search":
         _search_plugins(args)
@@ -330,11 +345,8 @@ def _connectors(args: argparse.Namespace) -> None:
         )
     else:
         listing(
-            ["Connector", "Entry point", "API"],
-            [
-                [name, entry.value, _api_text(entry_point_api_version(entry))]
-                for name, entry in sorted(discover().items())
-            ],
+            ["Connector", "Entry point", "API", "yamcps"],
+            [_connector_row(name, entry) for name, entry in sorted(discover().items())],
             plain_headers=False,
         )
 

@@ -242,8 +242,8 @@ Dans un terminal, les listes sont présentées en tableaux colorés ; les assist
 la saisie. La configuration affiche aussi le défaut déclaré et la valeur actuelle
 (ou le défaut utilisé à la saisie). Les secrets restent masqués. Définir `NO_COLOR=1`
 pour désactiver les couleurs. Les sorties redirigées ne contiennent pas de codes
-couleur : `connectors list` garde une ligne par connecteur (nom, entry point et
-version de l’API séparés par une tabulation) et `secrets list` conserve un nom par ligne.
+couleur : `connectors list` garde une ligne par connecteur (nom, entry point,
+version de l’API et versions de yamcps compatibles séparés par une tabulation) et `secrets list` conserve un nom par ligne.
 
 ### `client-config`
 
@@ -277,9 +277,10 @@ yamcps connectors install 'arr>=0.3' --upgrade
 yamcps connectors uninstall arr
 ```
 
-`list` affiche les connecteurs installés, leur entry point et la version de
-l’API du contrat qu’ils déclarent (mot-clé `yamcps-api-<n>` de leur package,
-`-` si absent), sans importer les plugins. Sans connecteur installé, le serveur
+`list` affiche les connecteurs installés, leur entry point, la version de l’API
+du contrat qu’ils déclarent (mot-clé `yamcps-api-<n>` de leur package, `-` si
+absent) et les versions de yamcps compatibles selon leur `Requires-Dist` (`any`
+sans borne), sans importer les plugins. Sans connecteur installé, le serveur
 ne peut pas démarrer.
 
 `search`, `install` et `uninstall` cherchent, installent et désinstallent des

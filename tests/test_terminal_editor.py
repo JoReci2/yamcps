@@ -88,9 +88,12 @@ class PresentationTests(unittest.TestCase):
         entry = Mock(value="module:factory", dist=None)
         declared = Mock(value="module:other")
         declared.dist.metadata = {"Keywords": "yamcps, yamcps-api-1"}
+        declared.dist.requires = ["httpx", "yamcps>=0.5.0,<0.6"]
         with patch("yamcps.cli.discover", return_value={"api": entry, "other": declared}):
             stdout, _ = self.cli("connectors", "list")
-        self.assertEqual(stdout, "api\tmodule:factory\t-\nother\tmodule:other\t1\n")
+        self.assertEqual(
+            stdout, "api\tmodule:factory\t-\t-\nother\tmodule:other\t1\t>=0.5.0,<0.6\n"
+        )
         entry.load.assert_not_called()
         declared.load.assert_not_called()
 
