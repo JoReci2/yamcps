@@ -9,7 +9,7 @@ import mimetypes
 import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 from urllib.parse import quote
 
 import yaml
@@ -25,6 +25,55 @@ class GetSkillParams(RequestParams):
     uri: str
 
 
+def _read_skill_files(root: Path) -> tuple[Path, dict[str, bytes]]:
+    """Resolve a skill root and read its regular files, rejecting symbolic links."""
+    if root.is_symlink():
+        raise ValueError(f"Skill {root}: symbolic links are not supported")
+    root = root.resolve(strict=True)
+    paths = sorted(root.rglob("*"))
+    if any(path.is_symlink() for path in paths):
+        raise ValueError(f"Skill {root}: symbolic links are not supported")
+    contents = {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in paths
+        if path.is_file() and path.resolve().is_relative_to(root)
+    }
+    return root, contents
+
+
+def _parse_frontmatter(root: Path, contents: dict[str, bytes]) -> dict[str, Any]:
+    """Return the YAML frontmatter mapping of the skill's SKILL.md."""
+    raw = contents.get("SKILL.md", b"").decode("utf-8")
+    match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", raw, re.DOTALL)
+    if not match:
+        raise ValueError(f"Skill {root}: missing YAML frontmatter")
+    metadata = yaml.safe_load(match.group(1))
+    if not isinstance(metadata, dict):
+        raise ValueError(f"Skill {root}: frontmatter must be a mapping")
+    return metadata
+
+
+def _is_valid_name(name: object, connector_id: str, root: Path) -> TypeGuard[str]:
+    return (
+        isinstance(name, str)
+        and len(name) <= 64
+        and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name) is not None
+        and name.startswith(f"{connector_id}-")
+        and root.name == name
+    )
+
+
+def _validate_metadata(connector_id: str, root: Path, metadata: dict[str, Any]) -> str:
+    """Check the skill name and description, returning the name."""
+    name = metadata.get("name")
+    if not _is_valid_name(name, connector_id, root):
+        raise ValueError(f"Skill {root}: name must match directory and start with {connector_id}-")
+    description = metadata.get("description")
+    if not isinstance(description, str) or not description.strip():
+        raise ValueError(f"Skill {root}: description is required")
+    return name
+
+
 class SkillCatalog(Extension):
     identifier = "io.modelcontextprotocol/skills"
 
@@ -35,55 +84,28 @@ class SkillCatalog(Extension):
     def add_roots(self, connector_id: str, roots: Iterable[Path]) -> None:
         """Each root is one skill directory, named like its frontmatter name."""
         for root in roots:
-            root = Path(root)
-            if root.is_symlink():
-                raise ValueError(f"Skill {root}: symbolic links are not supported")
-            root = root.resolve(strict=True)
-            paths = sorted(root.rglob("*"))
-            if any(path.is_symlink() for path in paths):
-                raise ValueError(f"Skill {root}: symbolic links are not supported")
-            contents = {
-                path.relative_to(root).as_posix(): path.read_bytes()
-                for path in paths
-                if path.is_file() and path.resolve().is_relative_to(root)
-            }
-            raw = contents.get("SKILL.md", b"").decode("utf-8")
-            match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", raw, re.DOTALL)
-            if not match:
-                raise ValueError(f"Skill {root}: missing YAML frontmatter")
-            metadata = yaml.safe_load(match.group(1))
-            if not isinstance(metadata, dict):
-                raise ValueError(f"Skill {root}: frontmatter must be a mapping")
-            name = metadata.get("name")
-            description = metadata.get("description")
-            if (
-                not isinstance(name, str)
-                or len(name) > 64
-                or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name)
-                or not name.startswith(f"{connector_id}-")
-                or root.name != name
-            ):
-                raise ValueError(
-                    f"Skill {root}: name must match directory and start with {connector_id}-"
-                )
-            if not isinstance(description, str) or not description.strip():
-                raise ValueError(f"Skill {root}: description is required")
-            base = f"skill://{name}/"
-            uri = base + "SKILL.md"
-            if uri in self.skills:
-                raise ValueError(f"Duplicate skill: {name}")
-            resources = []
-            for relative, data in contents.items():
-                file_uri = base + quote(relative, safe="/")
-                self.files[file_uri] = data
-                resources.append(
-                    {
-                        "uri": file_uri,
-                        "size": len(data),
-                        "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
-                    }
-                )
-            self.skills[uri] = {"uri": uri, "frontmatter": metadata, "resources": resources}
+            root, contents = _read_skill_files(Path(root))
+            metadata = _parse_frontmatter(root, contents)
+            name = _validate_metadata(connector_id, root, metadata)
+            self._index_skill(name, metadata, contents)
+
+    def _index_skill(self, name: str, metadata: dict[str, Any], contents: dict[str, bytes]) -> None:
+        base = f"skill://{name}/"
+        uri = base + "SKILL.md"
+        if uri in self.skills:
+            raise ValueError(f"Duplicate skill: {name}")
+        resources = []
+        for relative, data in contents.items():
+            file_uri = base + quote(relative, safe="/")
+            self.files[file_uri] = data
+            resources.append(
+                {
+                    "uri": file_uri,
+                    "size": len(data),
+                    "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+                }
+            )
+        self.skills[uri] = {"uri": uri, "frontmatter": metadata, "resources": resources}
 
     async def list_skills(self, ctx: ServerRequestContext[Any, Any], params: RequestParams) -> Any:
         return {"skills": list(self.skills.values())}
