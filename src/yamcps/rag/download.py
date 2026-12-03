@@ -6,10 +6,11 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 
 class ModelDownloadError(ValueError):
@@ -55,6 +56,66 @@ def _load_hub() -> ModuleType:
         raise ModelDownloadError("Install yamcps[models] to download models") from None
 
 
+def _validate_request(repo_id: str, revision: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repo_id):
+        raise ModelDownloadError("Use a Hugging Face model identifier in organization/model form")
+    if ".." in repo_id or "--" in repo_id or not revision.strip():
+        raise ModelDownloadError("Invalid model identifier or revision")
+
+
+def _weights_pattern(siblings: Iterable[Any]) -> str:
+    """Prefer root safetensors weights, falling back to PyTorch .bin files."""
+    if any(
+        f.rfilename.endswith(".safetensors")
+        and not f.rfilename.startswith(("onnx/", "openvino/", "pytorch/"))
+        for f in siblings
+    ):
+        return "*.safetensors"
+    return "*.bin"
+
+
+def _target_directory(repo_id: str, commit: str, destination: Path | None) -> Path:
+    root = Path(os.environ.get("YAMCPS_MODELS_DIR", "~/.local/share/yamcps/models"))
+    chosen = destination if destination is not None else root / repo_id.replace("/", "--") / commit
+    return chosen.expanduser().absolute()
+
+
+def _snapshot(
+    hub: ModuleType, repo_id: str, commit: str, token: str | bool, weights: str, staged: Path
+) -> None:
+    hub.snapshot_download(
+        repo_id=repo_id,
+        revision=commit,
+        repo_type="model",
+        local_dir=str(staged),
+        endpoint="https://huggingface.co",
+        token=token,
+        allow_patterns=[
+            "*.json",
+            weights,
+            "*.txt",
+            "*.model",
+            "*.vocab",
+            "*.merges",
+            "*.tiktoken",
+            "*.md",
+            "LICENSE*",
+        ],
+        ignore_patterns=["onnx/*", "openvino/*", "pytorch/*", "*.py"],
+    )
+
+
+def _finalize(staged: Path, repo_id: str, revision: str, commit: str) -> None:
+    # Hub bookkeeping is not model content and must not affect its fingerprint.
+    cache = staged / ".cache"
+    if cache.exists():
+        shutil.rmtree(cache)
+    (staged / "yamcps-model.json").write_text(
+        json.dumps({"repo_id": repo_id, "revision": revision, "commit": commit}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def download_model(
     repo_id: str, *, revision: str = "main", destination: Path | None = None
 ) -> Path:
@@ -72,75 +133,25 @@ def download_model(
         ModelDownloadError: Dependency missing, invalid input, occupied destination,
             incompatible model layout or download failure. Raw provider errors are hidden.
     """
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repo_id):
-        raise ModelDownloadError("Use a Hugging Face model identifier in organization/model form")
-    if ".." in repo_id or "--" in repo_id or not revision.strip():
-        raise ModelDownloadError("Invalid model identifier or revision")
+    _validate_request(repo_id, revision)
     hub = _load_hub()
     try:
         token = os.environ.get("HF_TOKEN") or False
         api = hub.HfApi(endpoint="https://huggingface.co", token=token)
         info = api.model_info(repo_id, revision=revision, timeout=30)
         commit = info.sha
-        weights = (
-            "*.safetensors"
-            if any(
-                f.rfilename.endswith(".safetensors")
-                and not f.rfilename.startswith(("onnx/", "openvino/", "pytorch/"))
-                for f in (info.siblings or [])
-            )
-            else "*.bin"
-        )
+        weights = _weights_pattern(info.siblings or [])
         if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
             raise ModelDownloadError("The provider did not resolve an immutable model revision")
-        root = Path(os.environ.get("YAMCPS_MODELS_DIR", "~/.local/share/yamcps/models"))
-        target = (
-            (destination if destination is not None else root / repo_id.replace("/", "--") / commit)
-            .expanduser()
-            .absolute()
-        )
+        target = _target_directory(repo_id, commit, destination)
         with _reserve(target):
             with tempfile.TemporaryDirectory(
                 prefix=".yamcps-model-", dir=target.parent
             ) as temporary:
                 staged = Path(temporary) / "model"
-                hub.snapshot_download(
-                    repo_id=repo_id,
-                    revision=commit,
-                    repo_type="model",
-                    local_dir=str(staged),
-                    endpoint="https://huggingface.co",
-                    token=token,
-                    allow_patterns=[
-                        "*.json",
-                        weights,
-                        "*.txt",
-                        "*.model",
-                        "*.vocab",
-                        "*.merges",
-                        "*.tiktoken",
-                        "*.md",
-                        "LICENSE*",
-                    ],
-                    ignore_patterns=["onnx/*", "openvino/*", "pytorch/*", "*.py"],
-                )
+                _snapshot(hub, repo_id, commit, token, weights, staged)
                 _validate_model(staged)
-                # Hub bookkeeping is not model content and must not affect its fingerprint.
-                cache = staged / ".cache"
-                if cache.exists():
-                    shutil.rmtree(cache)
-                (staged / "yamcps-model.json").write_text(
-                    json.dumps(
-                        {
-                            "repo_id": repo_id,
-                            "revision": revision,
-                            "commit": commit,
-                        },
-                        indent=2,
-                    )
-                    + "\n",
-                    encoding="utf-8",
-                )
+                _finalize(staged, repo_id, revision, commit)
                 staged.rename(target)
         return target
     except ModelDownloadError:

@@ -2,7 +2,7 @@
 
 import inspect
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from importlib.metadata import version
 
 from mcp.server import MCPServer
@@ -12,7 +12,7 @@ from yamcps.connectors import Connector, ConnectorError, load
 from yamcps.onboarding import prepare_secrets, requirements_for_configs
 from yamcps.rag import RagConfig, RagContext
 from yamcps.registry import StrictServer
-from yamcps.secrets import ConnectorSecrets, SecretError
+from yamcps.secrets import ConnectorSecrets, SecretError, SecretSpec
 from yamcps.skills import SkillCatalog
 from yamcps.vault import Vault
 
@@ -53,6 +53,83 @@ def _prepare_config_consumer(connector: Connector, values: Mapping[str, str]) ->
         raise ConnectorError(f"Connector {connector.id!r} plaintext configuration failed") from None
 
 
+def _check_sources(
+    secret_values: Mapping[str, str] | None,
+    vault: Vault | None,
+    config_store: ConfigStore | None,
+    config_values: Mapping[str, str] | None,
+) -> None:
+    if vault is not None and secret_values is not None:
+        raise SecretError("Supply either vault or secret_values, not both")
+    if config_store is not None and config_values is not None:
+        raise ConfigError("Supply either config_store or config_values, not both")
+
+
+def _declared_secrets(
+    connectors: list[Connector], configs: Mapping[str, str]
+) -> list[tuple[str, Sequence[SecretSpec]]]:
+    logger.debug("Resolving connector secret requirements")
+    return [
+        (connector.id, requirements_for_configs(connector, ConnectorConfigs(connector.id, configs)))
+        for connector in connectors
+    ]
+
+
+def _configure_secrets(connector: Connector, secret_values: Mapping[str, str] | None) -> None:
+    configure = getattr(connector, "configure", None)
+    if configure is None:
+        return
+    try:
+        if not callable(configure) or inspect.iscoroutinefunction(configure):
+            raise TypeError("configure must be synchronous")
+        configure(ConnectorSecrets(connector.id, secret_values))
+    except SecretError as exc:
+        message = ConnectorSecrets(connector.id, secret_values).redact(str(exc))
+        raise ConnectorError(f"Connector {connector.id!r} configuration: {message}") from None
+    except Exception:
+        raise ConnectorError(f"Connector {connector.id!r} configuration failed") from None
+
+
+def _index_skills(
+    connector: Connector, catalog: SkillCatalog, secret_values: Mapping[str, str] | None
+) -> None:
+    try:
+        logger.debug("Indexing skills for %s", connector.id)
+        roots = getattr(connector, "skill_roots", None)
+        if roots is not None:
+            catalog.add_roots(connector.id, roots())
+    except Exception as exc:
+        message = ConnectorSecrets(connector.id, secret_values).redact(str(exc))
+        raise ConnectorError(f"Connector {connector.id!r} skills: {message}") from None
+
+
+def _prepare_connector(
+    connector: Connector,
+    configs: Mapping[str, str],
+    secret_values: Mapping[str, str] | None,
+    catalog: SkillCatalog,
+) -> None:
+    logger.debug("Configuring connector %s", connector.id)
+    _configure_secrets(connector, secret_values)
+    logger.debug("Preparing plaintext configuration for %s", connector.id)
+    _prepare_config_consumer(connector, configs)
+    logger.debug("Preparing lazy RAG context for %s", connector.id)
+    _prepare_rag(connector)
+    _index_skills(connector, catalog, secret_values)
+
+
+def _register(
+    connector: Connector, server: MCPServer, secret_values: Mapping[str, str] | None
+) -> None:
+    try:
+        logger.debug("Registering handlers for %s", connector.id)
+        connector.register(server)
+        logger.debug("Registered handlers for %s", connector.id)
+    except Exception as exc:
+        message = ConnectorSecrets(connector.id, secret_values).redact(str(exc))
+        raise ConnectorError(f"Connector {connector.id!r} registration: {message}") from None
+
+
 def create_server(
     names: list[str] | None = None,
     *,
@@ -79,61 +156,23 @@ def create_server(
         ConnectorError: Connector configuration or registration fails.
         ConfigError: Plaintext settings are invalid or required fields are missing.
     """
-    if vault is not None and secret_values is not None:
-        raise SecretError("Supply either vault or secret_values, not both")
-    if config_store is not None and config_values is not None:
-        raise ConfigError("Supply either config_store or config_values, not both")
+    _check_sources(secret_values, vault, config_store, config_values)
     catalog = SkillCatalog()
     connectors = load(names)
     logger.debug("Resolving connector configuration")
     configs = prepare_configs(
         connectors, config_store or ConfigStore(), interactive=interactive, explicit=config_values
     )
-    logger.debug("Resolving connector secret requirements")
-    declared = [
-        (connector.id, requirements_for_configs(connector, ConnectorConfigs(connector.id, configs)))
-        for connector in connectors
-    ]
+    declared = _declared_secrets(connectors, configs)
     if vault is not None:
         secret_values = prepare_secrets(
             connectors, vault, interactive=interactive, declared=declared
         )
     for connector in connectors:
-        logger.debug("Configuring connector %s", connector.id)
-        configure = getattr(connector, "configure", None)
-        if configure is not None:
-            try:
-                if not callable(configure) or inspect.iscoroutinefunction(configure):
-                    raise TypeError("configure must be synchronous")
-                configure(ConnectorSecrets(connector.id, secret_values))
-            except SecretError as exc:
-                message = ConnectorSecrets(connector.id, secret_values).redact(str(exc))
-                raise ConnectorError(
-                    f"Connector {connector.id!r} configuration: {message}"
-                ) from None
-            except Exception:
-                raise ConnectorError(f"Connector {connector.id!r} configuration failed") from None
-        logger.debug("Preparing plaintext configuration for %s", connector.id)
-        _prepare_config_consumer(connector, configs)
-        logger.debug("Preparing lazy RAG context for %s", connector.id)
-        _prepare_rag(connector)
-        try:
-            logger.debug("Indexing skills for %s", connector.id)
-            roots = getattr(connector, "skill_roots", None)
-            if roots is not None:
-                catalog.add_roots(connector.id, roots())
-        except Exception as exc:
-            message = ConnectorSecrets(connector.id, secret_values).redact(str(exc))
-            raise ConnectorError(f"Connector {connector.id!r} skills: {message}") from None
+        _prepare_connector(connector, configs, secret_values, catalog)
     server = StrictServer(name="yamcps", version=version("yamcps"), extensions=[catalog])
     for connector in connectors:
-        try:
-            logger.debug("Registering handlers for %s", connector.id)
-            connector.register(server)
-            logger.debug("Registered handlers for %s", connector.id)
-        except Exception as exc:
-            message = ConnectorSecrets(connector.id, secret_values).redact(str(exc))
-            raise ConnectorError(f"Connector {connector.id!r} registration: {message}") from None
+        _register(connector, server, secret_values)
     catalog.register_resources(server)
     logger.info("Server ready with %d connectors", len(connectors))
     return server
