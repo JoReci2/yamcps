@@ -37,6 +37,8 @@ _SYNC_HOOKS = (
     "rag_config",
     "configure_rag",
     "skill_roots",
+    "configure_peers",
+    "doctor_checks",
 )
 _PAIRED_HOOKS = (("required_configs", "configure_configs"), ("rag_config", "configure_rag"))
 

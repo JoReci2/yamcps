@@ -9,6 +9,8 @@ et pour le workflow de contribution ; lire `README.md` pour le comportement util
 
 - `src/yamcps/rag` : capacité RAG native facultative pour les connecteurs.
 - `src/yamcps` : cœur, CLI, découverte des plugins, registre et catalogue de skills.
+- `src/yamcps/cli_extensions.py` et `src/yamcps/diagnostics.py` : commandes CLI des plugins
+  (`yamcps.cli`) et lignes `Check` partagées par `doctor` et `doctor_checks()`.
 - `src/yamcps/testing` : kit de test public pour les auteurs de plugins ; API stable, documentée
   dans `CONTRIBUTING.md`, jamais importée par le serveur.
 - `src/yamcps/plugin_search.py` et `src/yamcps/plugin_manager.py` : `yamcps connectors search`,
@@ -57,6 +59,12 @@ dans le `README.md`. Ne pas les réintroduire dans ce dépôt.
 - RAG facultatif : déclarer ensemble `rag_config() -> RagConfig` et
   `configure_rag(context: RagContext) -> None`, synchrones. Garder les modèles,
   sources et écritures hors du démarrage ; le moteur injecte un contexte paresseux.
+- Points d’extension génériques facultatifs (voir `CONTRIBUTING.md`) :
+  `configure_peers(peers)` (vue en lecture seule des autres connecteurs, après leur
+  configuration et avant `register()`), `doctor_checks() -> Iterable[Check]` et les
+  commandes CLI du groupe d’entry points `yamcps.cli` (seule la commande tapée est
+  importée ; une commande ne masque jamais une commande intégrée). Le moteur ne doit
+  pas connaître les fonctionnalités qu’ils servent.
 - Sans `--connector`, charger tous les plugins installés par ordre alphabétique.
   Répéter `--connector` pour sélectionner plusieurs plugins.
 - Découvrir via `yamcps.connectors` sans importer les plugins non sélectionnés.

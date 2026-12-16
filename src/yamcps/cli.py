@@ -5,10 +5,13 @@ import logging
 import os
 import shlex
 import sys
+from collections.abc import Callable
 from importlib.metadata import EntryPoint, distributions
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from yamcps.cli_extensions import CommandError
+from yamcps.cli_extensions import run as run_extension
 from yamcps.cli_parser import build_parser, package_version
 from yamcps.client_config import (
     TOKEN_INPUT_ID,
@@ -361,70 +364,83 @@ def _new_plugin(args: argparse.Namespace) -> None:
     print("  .venv/bin/python -m unittest discover -s tests -p 'test_*.py'")
 
 
+def _download_model(args: argparse.Namespace) -> None:
+    print(download_model(args.repo_id, revision=args.revision, destination=args.destination))
+
+
+def _serve(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    _check_exposure(args)
+    vault = _select_vault(args)
+    token = _http_token(vault, args.token_max_age) if args.transport == "http" else ""
+    server = create_server(
+        args.connector,
+        vault=vault,
+        interactive=sys.stdin.isatty(),
+        config_store=ConfigStore(args.config_file),
+    )
+    logging.getLogger(__name__).info("Starting %s transport", args.transport)
+    if args.transport == "stdio":
+        server.run(transport="stdio")
+    else:
+        run_authenticated_http(
+            server,
+            host=args.ip,
+            port=args.port,
+            token=token,
+            allowed_origins=args.allowed_origin,
+        )
+
+
+_COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
+    "configs": _manage_configs,
+    "models": _download_model,
+    "client": _client_config,
+    "doctor": _doctor,
+    "connectors": _connectors,
+    "secrets": _manage_secrets,
+    "new-plugin": _new_plugin,
+}
+
+_EXPECTED_ERRORS = (
+    ConnectorError,
+    SecretError,
+    ConfigError,
+    ModelDownloadError,
+    EditorError,
+    ClientConfigError,
+    HttpSecurityError,
+    ScaffoldError,
+    PluginSearchError,
+    PluginManagerError,
+    CommandError,
+)
+
+
+def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    command = _COMMANDS.get(args.command)
+    if command is not None:
+        command(args)
+    elif args.command == "serve":
+        _serve(args, parser)
+    elif code := run_extension(args):
+        raise SystemExit(code)
+
+
 def main() -> None:
-    """Parse CLI commands and start the server or manage an encrypted vault."""
-    parser = build_parser()
+    """Parse CLI commands and start the server, manage the vault or run a plugin command."""
+    try:
+        parser = build_parser(sys.argv[1:])
+    except CommandError as exc:
+        print(f"yamcps: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
     args = parser.parse_args()
     try:
         _configure_logging(args)
     except OSError:
         parser.exit(2, "yamcps: cannot open log file; check --log-path and permissions\n")
     try:
-        if args.command == "configs":
-            _manage_configs(args)
-            return
-        if args.command == "models":
-            print(
-                download_model(args.repo_id, revision=args.revision, destination=args.destination)
-            )
-            return
-        if args.command == "client":
-            _client_config(args)
-            return
-        if args.command == "doctor":
-            _doctor(args)
-            return
-        if args.command == "connectors":
-            _connectors(args)
-            return
-        if args.command == "secrets":
-            _manage_secrets(args)
-            return
-        if args.command == "new-plugin":
-            _new_plugin(args)
-            return
-        if not 1 <= args.port <= 65535:
-            parser.error("--port must be between 1 and 65535")
-        _check_exposure(args)
-        vault = _select_vault(args)
-        token = _http_token(vault, args.token_max_age) if args.transport == "http" else ""
-        server = create_server(
-            args.connector,
-            vault=vault,
-            interactive=sys.stdin.isatty(),
-            config_store=ConfigStore(args.config_file),
-        )
-        logging.getLogger(__name__).info("Starting %s transport", args.transport)
-        if args.transport == "stdio":
-            server.run(transport="stdio")
-        else:
-            run_authenticated_http(
-                server,
-                host=args.ip,
-                port=args.port,
-                token=token,
-                allowed_origins=args.allowed_origin,
-            )
-    except (
-        ConnectorError,
-        SecretError,
-        ConfigError,
-        ModelDownloadError,
-        EditorError,
-        ClientConfigError,
-        HttpSecurityError,
-        ScaffoldError,
-        PluginSearchError,
-        PluginManagerError,
-    ) as exc:
+        _run(args, parser)
+    except _EXPECTED_ERRORS as exc:
         parser.exit(2, f"yamcps: {exc}\n")

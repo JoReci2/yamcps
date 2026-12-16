@@ -13,6 +13,7 @@ yamcps, consulter le [README](README.md).
 - [Objectifs et limites](#objectifs-et-limites)
 - [Organisation et démarrage](#organisation-et-démarrage)
 - [Contrat des connecteurs](#écrire-un-connecteur)
+- [Points d’extension des plugins](#points-dextension-des-plugins-à-partir-de-yamcps-060)
 - [Tester un connecteur](#tester-un-connecteur-yamcpstesting)
 - [Configuration non secrète](#configurations-non-secrètes-des-plugins)
 - [Secrets](#authentification-des-api)
@@ -460,7 +461,8 @@ flowchart TD
     rag --> skills["Facultatif : skill_roots et indexation des fichiers"]
     skills --> next{"Autre connecteur ?"}
     next -->|Oui| configure
-    next -->|Non| server["Construire StrictServer avec le catalogue de skills"]
+    next -->|Non| peers["Facultatif : configure_peers avec les autres connecteurs chargés"]
+    peers --> server["Construire StrictServer avec le catalogue de skills"]
     server --> register["Appeler register pour chaque connecteur, puis enregistrer les ressources des skills"]
     register --> transport["Lancer stdio ou HTTP local"]
 ```
@@ -538,6 +540,117 @@ vivent dans `src/yamcps/templates/new_plugin` et sont rendus par `yamcps.scaffol
 wheel, l’installe hors du projet et exécute ses tests. Relever `YAMCPS_REQUIREMENT` dans
 `yamcps.scaffold` à chaque nouvelle version mineure, comme les bornes des plugins.
 
+## Points d’extension des plugins (à partir de yamcps 0.6.0)
+
+Trois mécanismes génériques permettent à un plugin d’étendre yamcps sans que le moteur
+connaisse sa fonctionnalité. Ce sont des ajouts facultatifs : ils ne changent pas
+`api_version`.
+
+### Connecteurs pairs : `configure_peers(peers)`
+
+Un connecteur qui orchestre d’autres plugins (routage, agrégation) déclare
+`configure_peers(peers: Mapping[str, Connector]) -> None`, synchrone
+(protocole `yamcps.PeerConsumer`). Le serveur l’appelle une fois, après la
+configuration complète de tous les connecteurs (secrets, paramètres, skills) et avant
+le premier `register()`. `peers` est un mapping en lecture seule des **autres**
+connecteurs chargés, indexé par identifiant, dans l’ordre de chargement ; il ne
+contient que les connecteurs sélectionnés.
+
+Le connecteur découvre les capacités par duck typing et ne doit ni modifier un pair ni
+appeler son `register()`. Chaque pair garde ses propres secrets et paramètres.
+
+```python
+from collections.abc import Mapping
+
+from yamcps import Connector
+
+
+class RouterConnector:
+    id = "router"
+    api_version = 1
+
+    def configure_peers(self, peers: Mapping[str, Connector]) -> None:
+        self._sources = {
+            name: peer for name, peer in peers.items() if hasattr(peer, "router_sources")
+        }
+```
+
+Une exception ou un hook asynchrone interrompt le démarrage avec une erreur
+`Connector 'router' peers: …`, dont les valeurs secrètes sont masquées.
+
+### Diagnostic : `doctor_checks()`
+
+`doctor_checks() -> Iterable[yamcps.Check]`, synchrone (protocole
+`yamcps.DiagnosticProvider`), ajoute des lignes au rapport de `yamcps doctor` :
+modèle local absent, dossier de cache manquant, etc. Chaque `Check(status, subject,
+detail, fix)` utilise `yamcps.Status` (`OK`, `WARNING`, `ERROR`) ; le moteur préfixe le
+sujet par l’identifiant du connecteur (`my-api/cache`). Le hook est appelé après
+`configure_peers()`, **sans** secrets ni paramètres injectés ; il ne doit ni appeler le
+réseau ni afficher de secret. Une exception, un hook asynchrone ou un résultat qui n’est
+pas un `Check` produit une ligne `ERROR` pour ce plugin sans masquer les autres.
+
+```python
+from collections.abc import Iterable
+from pathlib import Path
+
+from yamcps import Check, Status
+
+
+class MyApiConnector:
+    def doctor_checks(self) -> Iterable[Check]:
+        cache = Path("~/.cache/my-api").expanduser()
+        if cache.is_dir():
+            yield Check(Status.OK, "cache", f"ready: {cache}")
+        else:
+            yield Check(Status.WARNING, "cache", "missing", f"mkdir -p {cache}")
+```
+
+### Commandes CLI : groupe d’entry points `yamcps.cli`
+
+Un plugin publie une commande de premier niveau avec un entry point du groupe
+`yamcps.cli`. Le nom de l’entry point est le nom de la commande (kebab-case) ; sa cible est
+une fonction `register(parser: argparse.ArgumentParser) -> None`. yamcps crée le
+sous-parseur, le passe à `register()`, qui ajoute options et sous-commandes puis
+définit le handler avec `parser.set_defaults(handler=...)`. Le handler reçoit
+l’`argparse.Namespace` et retourne `None` (code 0) ou un code de sortie entier. Lever
+`yamcps.CommandError` pour une erreur attendue : le message est affiché sur stderr sans
+trace, avec le code 2.
+
+```toml
+[project.entry-points."yamcps.cli"]
+my-api = "yamcps_my_api.cli:register"
+```
+
+```python
+import argparse
+
+from yamcps import CommandError
+
+
+def register(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--fail", action="store_true", help="Fail on purpose")
+    parser.set_defaults(handler=_ping)
+
+
+def _ping(args: argparse.Namespace) -> int | None:
+    if args.fail:
+        raise CommandError("ping failed")
+    print("pong")
+    return None
+```
+
+Règles :
+
+- La découverte n’importe aucun plugin : `yamcps --help` affiche la description
+  (`Summary`) de la distribution. Seul le plugin de la commande tapée est importé ; ne
+  pas faire d’appel réseau à l’import.
+- Une commande qui porte le nom d’une commande intégrée, un nom invalide ou un nom publié
+  par plusieurs entry points est ignorée ; `yamcps doctor` la signale en `ERROR`.
+- Un échec d’import, un `register()` qui lève une exception ou l’absence de handler
+  produisent `yamcps: command '<nom>' from <distribution> …` et le code 2.
+- L’aide et les messages restent en anglais, comme ceux de yamcps. Écrire les résultats
+  sur stdout et les messages sur stderr.
+
 ## Tester un connecteur (`yamcps.testing`)
 
 À partir de yamcps 0.5.0, le module `yamcps.testing` fournit les fixtures et vérifications
@@ -560,6 +673,8 @@ qui l’utilise dans ses tests déclare `yamcps>=0.5` dans ses dépendances de d
 | `create_fake_vault(dossier, secrets)` | Vrai coffre chiffré avec une clé aléatoire, dans un dossier temporaire |
 | `connector_secrets(id, valeurs)`, `connector_configs(id, valeurs)` | Vues injectées dans `configure()` et `configure_configs()`, pour les tests unitaires des hooks |
 | `secret_values(...)`, `config_values(...)` | Mappings normalisés `YAMCPS_<ID>_<NOM>` |
+| `run_cli(argv)` | Exécute `yamcps` dans le processus (commandes de plugin comprises) et retourne `CliResult(code, stdout, stderr)`, sans écrire le fichier de log de l’utilisateur |
+| `collect_doctor_checks(*connecteurs)` | Appelle `configure_peers()` puis `doctor_checks()` comme `yamcps doctor`, sujets préfixés |
 
 Les secrets et configurations sont groupés par connecteur puis par nom de champ, par exemple
 `{"github": {"api-token": "faux-token"}}` ; `assert_plugin_contract` prend directement les champs du

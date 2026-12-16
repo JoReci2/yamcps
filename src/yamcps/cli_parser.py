@@ -1,11 +1,13 @@
 """Argument parser of the yamcps command line, with complete English help."""
 
 import argparse
+from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
 
+from yamcps.cli_extensions import cli_extensions, register_extension
 from yamcps.client_config import FORMATS
 from yamcps.http_auth import DEFAULT_TOKEN_MAX_AGE_DAYS
 from yamcps.http_security import ALLOW_REMOTE_FLAG, normalize_origin
@@ -569,11 +571,31 @@ def _serve_parser(commands: Any) -> None:
     _vault_options(serve)
 
 
-def build_parser() -> argparse.ArgumentParser:
+def _extensions_parser(commands: Any, argv: Sequence[str]) -> None:
+    builtins = set(commands.choices)
+    extensions = [e for e in cli_extensions(builtins) if e.problem is None]
+    names = builtins | {extension.name for extension in extensions}
+    typed = next((word for word in argv if word in names), None)
+    for extension in extensions:
+        parser = _add(commands, extension.name, extension.summary)
+        if extension.name == typed:
+            register_extension(extension, parser)
+
+
+def build_parser(argv: Sequence[str] = ()) -> argparse.ArgumentParser:
     """Build the complete yamcps argument parser.
+
+    Commands contributed by plugins (``yamcps.cli`` entry points) are listed without
+    importing them; only the one named in ``argv`` is imported and filled.
+
+    Args:
+        argv: Command-line words, used only to select the plugin command to import.
 
     Returns:
         The root parser with every command, action and option documented.
+
+    Raises:
+        CommandError: The plugin command named in ``argv`` cannot be loaded.
     """
     parser = argparse.ArgumentParser(
         prog="yamcps",
@@ -605,4 +627,5 @@ def build_parser() -> argparse.ArgumentParser:
         _new_plugin_parser,
     ):
         add_command(commands)
+    _extensions_parser(commands, argv)
     return parser

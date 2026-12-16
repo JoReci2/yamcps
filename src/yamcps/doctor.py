@@ -7,15 +7,15 @@ import os
 import platform
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from enum import StrEnum
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from importlib.metadata import EntryPoint, PackageNotFoundError, entry_points, version
 from pathlib import Path
 from typing import Any
 
+from yamcps.cli_extensions import cli_extensions
 from yamcps.configs import ConfigError, ConfigStore, ConnectorConfigs, _key, config_requirements
-from yamcps.connectors import Connector, ConnectorError, load
+from yamcps.connectors import Connector, ConnectorError, configure_peers, load
+from yamcps.diagnostics import Check, Status
 from yamcps.http_auth import (
     _BEARER_TOKEN,
     _TOKEN_KEY,
@@ -31,31 +31,10 @@ from yamcps.secrets import ConnectorSecrets, SecretError
 from yamcps.vault import Vault
 
 MIN_PYTHON = (3, 12)
-
-
-class Status(StrEnum):
-    """Outcome of one check, ordered from harmless to blocking."""
-
-    OK = "ok"
-    WARNING = "warning"
-    ERROR = "error"
-
-
-@dataclass(frozen=True)
-class Check:
-    """One diagnostic line; messages never contain secret values.
-
-    Attributes:
-        status: Outcome of the check.
-        subject: What was checked, such as python or demo/secret token.
-        detail: Human-readable result.
-        fix: Command or action that resolves a warning or an error.
-    """
-
-    status: Status
-    subject: str
-    detail: str
-    fix: str = ""
+BUILTIN_COMMANDS = frozenset(
+    {"serve", "connectors", "secrets", "configs", "models", "client", "doctor", "new-plugin"}
+)
+"""Top-level commands of yamcps itself, which plugin commands cannot shadow."""
 
 
 def _ok(subject: str, detail: str) -> Check:
@@ -358,6 +337,71 @@ def check_rag(connectors: Sequence[Connector], *, installed: bool | None = None)
     return checks
 
 
+def _plugin_checks(connector: Connector) -> list[Check]:
+    hook = getattr(connector, "doctor_checks", None)
+    if hook is None:
+        return []
+    subject = f"{connector.id}/doctor"
+    if not callable(hook) or inspect.iscoroutinefunction(hook):
+        return [_error(subject, "doctor_checks must be a synchronous callable")]
+    try:
+        results = list(hook())
+    except Exception as exc:
+        return [_error(subject, f"doctor_checks() failed: {type(exc).__name__}: {exc}")]
+    if not all(isinstance(result, Check) for result in results):
+        return [_error(subject, "doctor_checks() must return yamcps.Check instances")]
+    return [
+        Check(result.status, f"{connector.id}/{result.subject}", result.detail, result.fix)
+        for result in results
+    ]
+
+
+def check_plugin_diagnostics(connectors: Sequence[Connector]) -> list[Check]:
+    """Collect plugin-specific checks from the optional ``doctor_checks()`` hooks.
+
+    ``configure_peers()`` hooks run first, without secrets or settings, so that a plugin
+    can inspect the other loaded connectors. A failing plugin never hides the others.
+
+    Args:
+        connectors: Successfully loaded connectors.
+
+    Returns:
+        Plugin checks, each subject prefixed with its connector id.
+    """
+    try:
+        configure_peers(connectors)
+    except ConnectorError as exc:
+        return [_error("plugins peers", str(exc))]
+    checks: list[Check] = []
+    for connector in connectors:
+        checks.extend(_plugin_checks(connector))
+    return checks
+
+
+def check_cli_extensions(
+    reserved: Collection[str], entries: Iterable[EntryPoint] | None = None
+) -> list[Check]:
+    """Report plugin commands that the CLI ignores, without importing them.
+
+    Args:
+        reserved: Built-in command names.
+        entries: ``yamcps.cli`` entry points; defaults to the installed ones.
+
+    Returns:
+        One check per plugin command.
+    """
+    return [
+        _error(
+            f"command {extension.name}",
+            f"{extension.distribution}: {extension.problem}",
+            "Rename the yamcps.cli entry point or uninstall one of the plugins",
+        )
+        if extension.problem
+        else _ok(f"command {extension.name}", f"provided by {extension.distribution}")
+        for extension in cli_extensions(reserved, entries)
+    ]
+
+
 def diagnose(selected: Sequence[str] | None, *, vault: Vault, store: ConfigStore) -> list[Check]:
     """Run every check in one pass.
 
@@ -367,7 +411,8 @@ def diagnose(selected: Sequence[str] | None, *, vault: Vault, store: ConfigStore
         store: Selected plaintext configuration file.
 
     Returns:
-        Ordered checks: environment, plugins, vault, settings, HTTP token and RAG.
+        Ordered checks: environment, plugins, vault, settings, HTTP token, RAG,
+        plugin checks and CLI extensions.
     """
     checks = check_python()
     plugin_checks, connectors = check_plugins(entry_points(group="yamcps.connectors"), selected)
@@ -379,6 +424,8 @@ def diagnose(selected: Sequence[str] | None, *, vault: Vault, store: ConfigStore
         *check_settings(connectors, store, values),
         *check_bearer_token(values),
         *check_rag(connectors),
+        *check_plugin_diagnostics(connectors),
+        *check_cli_extensions(BUILTIN_COMMANDS),
     ]
 
 

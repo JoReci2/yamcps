@@ -3,14 +3,16 @@
 import inspect
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from importlib.metadata import EntryPoint, PackageNotFoundError, entry_points, version
 from pathlib import Path
+from types import MappingProxyType
 from typing import Protocol
 
 from mcp.server import MCPServer
 
 from yamcps.configs import ConfigSpec, ConnectorConfigs
+from yamcps.diagnostics import Check
 from yamcps.rag import RagConfig, RagContext
 from yamcps.secrets import ConnectorSecrets, SecretSpec
 
@@ -94,6 +96,38 @@ class RagProvider(Protocol):
 
         Args:
             rag: Context scoped by the connector's identifier.
+        """
+        ...
+
+
+class PeerConsumer(Protocol):
+    """Optional hook giving a connector a read-only view of the other loaded connectors."""
+
+    def configure_peers(self, peers: Mapping[str, "Connector"]) -> None:
+        """Discover capabilities of the other connectors before handlers are registered.
+
+        Called once by the server after every connector received its secrets, settings
+        and skills, and before any ``register()``. Use duck typing (``getattr``) to find
+        an optional capability; never mutate a peer or call its ``register()``.
+
+        Args:
+            peers: Read-only mapping of the other loaded connectors, keyed by identifier,
+                in load order; this connector is not included.
+        """
+        ...
+
+
+class DiagnosticProvider(Protocol):
+    """Optional hook adding plugin-specific checks to ``yamcps doctor``."""
+
+    def doctor_checks(self) -> Iterable[Check]:
+        """Check local prerequisites without network calls or secret values.
+
+        Called by ``yamcps doctor`` after ``configure_peers()``, without secrets or
+        settings injected. The engine prefixes each subject with the connector id.
+
+        Returns:
+            Diagnostic lines, such as a missing local model with the command fixing it.
         """
         ...
 
@@ -295,3 +329,36 @@ def load(names: list[str] | None = None) -> list[Connector]:
         except Exception as exc:
             raise ConnectorError(f"Connector {name!r}: {exc}") from exc
     return selected
+
+
+def _unchanged(connector: Connector, message: str) -> str:
+    return message
+
+
+def configure_peers(
+    connectors: Sequence[Connector],
+    *,
+    redact: Callable[[Connector, str], str] = _unchanged,
+) -> None:
+    """Call each optional ``configure_peers()`` hook with the other loaded connectors.
+
+    Args:
+        connectors: Loaded connectors, in load order.
+        redact: Removes secret values from an error message raised by a connector.
+
+    Raises:
+        ConnectorError: A hook is asynchronous or raises an exception.
+    """
+    for connector in connectors:
+        hook = getattr(connector, "configure_peers", None)
+        if hook is None:
+            continue
+        peers = MappingProxyType({c.id: c for c in connectors if c is not connector})
+        try:
+            if not callable(hook) or inspect.iscoroutinefunction(hook):
+                raise TypeError("configure_peers must be a synchronous callable")
+            logger.debug("Introducing %d peers to %s", len(peers), connector.id)
+            hook(peers)
+        except Exception as exc:
+            message = redact(connector, str(exc))
+            raise ConnectorError(f"Connector {connector.id!r} peers: {message}") from None
