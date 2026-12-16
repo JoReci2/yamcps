@@ -245,6 +245,12 @@ pour désactiver les couleurs. Les sorties redirigées ne contiennent pas de cod
 couleur : `connectors list` garde une ligne par connecteur (nom, entry point,
 version de l’API et versions de yamcps compatibles séparés par une tabulation) et `secrets list` conserve un nom par ligne.
 
+Un plugin peut ajouter ses propres commandes de premier niveau, par exemple
+`yamcps rag …` : elles apparaissent dans `yamcps --help` avec la description du
+package. Seul le plugin de la commande tapée est importé. Une commande de plugin qui
+porte le nom d’une commande intégrée, ou que deux plugins publient, est ignorée et
+signalée par `yamcps doctor`.
+
 ### `client`
 
 ```sh
@@ -330,6 +336,10 @@ Vérifier l’installation en une passe et afficher un rapport `OK`, `WARNING` o
 - présence, format, robustesse (au moins 32 caractères aléatoires) et âge (90 jours)
   du token Bearer HTTP, avec `yamcps secrets rotate-token` comme correction ;
 - état des modèles RAG déclarés : dossier local, `modules.json`, poids et extra `rag`.
+- vérifications propres aux plugins qui en déclarent (préfixées par l’identifiant du
+  connecteur, par exemple `my-api/cache`) ;
+- commandes ajoutées par les plugins : noms invalides, en conflit avec une commande
+  intégrée ou publiés par plusieurs plugins.
 
 | Option | Rôle |
 | --- | --- |

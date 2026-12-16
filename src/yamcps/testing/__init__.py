@@ -28,6 +28,7 @@ Example:
     ```
 """
 
+from yamcps.testing._cli import CliResult, collect_doctor_checks, run_cli
 from yamcps.testing._client import PluginClient, connect
 from yamcps.testing._contracts import (
     assert_api_version,
@@ -48,6 +49,7 @@ from yamcps.testing._fixtures import (
 )
 
 __all__ = [
+    "CliResult",
     "PluginClient",
     "assert_api_version",
     "assert_entry_point",
@@ -55,6 +57,7 @@ __all__ = [
     "assert_plugin_contract",
     "assert_prefixed_names",
     "assert_skills",
+    "collect_doctor_checks",
     "config_values",
     "connect",
     "connector_configs",
@@ -62,5 +65,6 @@ __all__ = [
     "create_fake_vault",
     "create_test_server",
     "name_prefix",
+    "run_cli",
     "secret_values",
 ]

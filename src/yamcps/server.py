@@ -8,7 +8,7 @@ from importlib.metadata import version
 from mcp.server import MCPServer
 
 from yamcps.configs import ConfigError, ConfigStore, ConnectorConfigs, prepare_configs
-from yamcps.connectors import Connector, ConnectorError, load
+from yamcps.connectors import Connector, ConnectorError, configure_peers, load
 from yamcps.onboarding import prepare_secrets, requirements_for_configs
 from yamcps.rag import RagConfig, RagContext
 from yamcps.registry import StrictServer
@@ -170,6 +170,12 @@ def create_server(
         )
     for connector in connectors:
         _prepare_connector(connector, configs, secret_values, catalog)
+    configure_peers(
+        connectors,
+        redact=lambda connector, message: ConnectorSecrets(connector.id, secret_values).redact(
+            message
+        ),
+    )
     server = StrictServer(name="yamcps", version=version("yamcps"), extensions=[catalog])
     for connector in connectors:
         _register(connector, server, secret_values)
