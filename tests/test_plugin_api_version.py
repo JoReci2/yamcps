@@ -116,7 +116,7 @@ class KeywordApiVersionTests(unittest.TestCase):
     def test_demo_plugins_publish_the_keyword(self) -> None:
         from yamcps.connectors import discover
 
-        for name in ("demo", "demo-rag", "demo-secrets"):
+        for name in ("demo", "demo-secrets"):
             with self.subTest(name=name):
                 self.assertEqual(entry_point_api_version(discover()[name]), PLUGIN_API_VERSION)
 
@@ -135,10 +135,9 @@ class ApiVersionTestKitTests(unittest.TestCase):
 
     def test_demo_plugins_declare_the_current_version(self) -> None:
         from yamcps_demo import DemoConnector
-        from yamcps_demo_rag import DemoRagConnector
         from yamcps_demo_secrets import DemoSecretsConnector
 
-        for target in (DemoConnector, DemoRagConnector, DemoSecretsConnector):
+        for target in (DemoConnector, DemoSecretsConnector):
             with self.subTest(target=target.__name__):
                 self.assertEqual(target.api_version, PLUGIN_API_VERSION)
 

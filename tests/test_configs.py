@@ -13,7 +13,6 @@ from yamcps import ConfigError, ConfigSpec, ConfigStore, ConnectorConfigs
 from yamcps.cli import main
 from yamcps.configs import config_requirements, configure_configs, prepare_configs
 from yamcps.connectors import ConnectorError
-from yamcps.rag import RagConfig
 from yamcps.server import create_server
 
 
@@ -210,7 +209,7 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             create_server([], config_store=self.store, config_values={})
 
-    def test_config_injection_precedes_rag_and_old_plugins_need_nothing(self):
+    def test_config_injection_precedes_peers_and_old_plugins_need_nothing(self):
         calls = []
 
         class Configured(Plugin):
@@ -221,13 +220,9 @@ class ConfigTests(unittest.TestCase):
                 calls.append("configs")
                 super().configure_configs(configs)
 
-            def rag_config(self):
-                calls.append("rag")
+            def configure_peers(self, peers):
+                calls.append("peers")
                 self.settings.require("endpoint")
-                return RagConfig()
-
-            def configure_rag(self, context):
-                self.context = context
 
             def register(self, server):
                 calls.append("register")
@@ -236,7 +231,7 @@ class ConfigTests(unittest.TestCase):
         self.store.set("example", "endpoint", "value")
         with patch("yamcps.server.load", return_value=[plugin]):
             create_server(config_store=self.store)
-        self.assertEqual(calls, ["secrets", "configs", "rag", "register"])
+        self.assertEqual(calls, ["secrets", "configs", "peers", "register"])
         bad = ConfigStore(self.root / "bad.json")
         bad.path.write_text("invalid")
         create_server(["demo"], config_store=bad)

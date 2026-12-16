@@ -41,8 +41,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e '.[dev]' \
             -e plugins/yamcps-demo \
-            -e plugins/yamcps-demo-secrets \
-            -e plugins/yamcps-demo-rag
+            -e plugins/yamcps-demo-secrets
           python -m pip install radon bandit coverage
       - name: Ruff format
         run: ruff format --check src plugins .github/workflows tests
@@ -59,7 +58,7 @@ jobs:
         run: bandit -r src plugins/*/src .github/workflows --severity-level medium
       - name: Tests with coverage (pytest)
         run: |
-          coverage run --source=yamcps,yamcps_demo,yamcps_demo_secrets,yamcps_demo_rag -m pytest -q
+          coverage run --source=yamcps,yamcps_demo,yamcps_demo_secrets -m pytest -q
           coverage report --show-missing --fail-under=81
       # Kept during the pytest -> unittest migration; it does not collect pytest functions.
       - name: Tests (unittest runner)
@@ -83,7 +82,7 @@ jobs:
         run: python -m build --outdir dist/base .
       - name: Build demo plugins
         run: |
-          for plugin in yamcps-demo yamcps-demo-secrets yamcps-demo-rag; do
+          for plugin in yamcps-demo yamcps-demo-secrets; do
             python -m build "plugins/$plugin" --outdir "dist/$plugin"
           done
       - name: Check package metadata

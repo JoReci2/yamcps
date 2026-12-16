@@ -16,7 +16,6 @@ VAULT_PATH = "~/.local/share/yamcps/secrets.yamcps-vault"
 KEY_PATH = "~/.config/yamcps/keys/master.yamcps-key"
 CONFIG_PATH = "~/.config/yamcps/config.json"
 LOG_PATH = "~/.config/yamcps/yamcps.log"
-MODELS_PATH = "~/.local/share/yamcps/models"
 DEFAULT_PORT = 8000
 TRANSPORTS = ("stdio", "http")
 _NO_DEFAULT: tuple[object, ...] = (None, False, [], argparse.SUPPRESS)
@@ -405,38 +404,6 @@ def _configs_parser(commands: Any) -> None:
     _config_file(command)
 
 
-def _models_parser(commands: Any) -> None:
-    models = _add(
-        commands,
-        "models",
-        "Manage local models for semantic search",
-        epilog="examples:\n  yamcps models download sentence-transformers/all-MiniLM-L6-v2",
-    )
-    actions = _commands(models, "action", "actions")
-    download = _add(
-        actions,
-        "download",
-        "Download a model for local semantic search",
-        "Download a pinned Hugging Face Sentence Transformers snapshot and print its "
-        "local directory. Requires the 'rag' extra.",
-    )
-    download.add_argument(
-        "repo_id", metavar="REPO_ID", help="Download this model, such as organization/model"
-    )
-    download.add_argument(
-        "--revision", default="main", metavar="REVISION", help="Download this branch, tag or commit"
-    )
-    download.add_argument(
-        "--destination",
-        type=Path,
-        metavar="PATH",
-        help=(
-            "Save the model in this new directory "
-            f"(default: $YAMCPS_MODELS_DIR or {MODELS_PATH}, then REPO/COMMIT)"
-        ),
-    )
-
-
 def _client_config_parser(commands: Any) -> None:
     client = _add(
         commands,
@@ -469,7 +436,7 @@ def _doctor_parser(commands: Any) -> None:
     doctor = _add(
         commands,
         "doctor",
-        "Diagnose the installation, plugins, configuration, secrets and RAG models",
+        "Diagnose the installation, plugins, configuration, secrets and plugin commands",
         "Check the installation in one pass and print a report with a fix for each "
         "problem. Secret values are never printed and no network call is made. "
         "Exit status: 0 when no check fails (warnings allowed), 1 on errors, "
@@ -601,7 +568,7 @@ def build_parser(argv: Sequence[str] = ()) -> argparse.ArgumentParser:
         prog="yamcps",
         description=(
             "Serve installed connector plugins to MCP clients over stdio or HTTP, "
-            "and manage their settings, encrypted secrets and local models."
+            "and manage their settings and encrypted secrets."
         ),
         epilog=ROOT_EXAMPLES,
         formatter_class=HelpFormatter,
@@ -621,7 +588,6 @@ def build_parser(argv: Sequence[str] = ()) -> argparse.ArgumentParser:
         _connectors_parser,
         _secrets_parser,
         _configs_parser,
-        _models_parser,
         _client_config_parser,
         _doctor_parser,
         _new_plugin_parser,

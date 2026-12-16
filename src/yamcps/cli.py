@@ -64,7 +64,6 @@ from yamcps.plugin_search import (
     yamcps_requirement,
 )
 from yamcps.plugin_search import search as search_plugins
-from yamcps.rag.download import ModelDownloadError, download_model
 from yamcps.scaffold import ScaffoldError, create_plugin
 from yamcps.secrets import SecretError, SecretSpec
 from yamcps.server import create_server
@@ -364,10 +363,6 @@ def _new_plugin(args: argparse.Namespace) -> None:
     print("  .venv/bin/python -m unittest discover -s tests -p 'test_*.py'")
 
 
-def _download_model(args: argparse.Namespace) -> None:
-    print(download_model(args.repo_id, revision=args.revision, destination=args.destination))
-
-
 def _serve(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
@@ -395,7 +390,6 @@ def _serve(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
 
 _COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "configs": _manage_configs,
-    "models": _download_model,
     "client": _client_config,
     "doctor": _doctor,
     "connectors": _connectors,
@@ -407,7 +401,6 @@ _EXPECTED_ERRORS = (
     ConnectorError,
     SecretError,
     ConfigError,
-    ModelDownloadError,
     EditorError,
     ClientConfigError,
     HttpSecurityError,

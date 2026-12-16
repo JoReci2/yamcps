@@ -22,7 +22,7 @@ yamcps, consulter le [README](README.md).
   - [Sécurité du coffre](#sécurité-et-exploitation-du-coffre)
 - [Skills](#skills)
 - [Distribution et compatibilité](#distribution-et-compatibilité)
-- [RAG](#recherche-documentaire-et-rag-local)
+- [RAG](#recherche-documentaire-et-rag-plugin-yamcps-core-rag)
 - [Démonstration des secrets](#essayer-le-plugin-de-démonstration-des-secrets)
 - [Logs](#logs-du-moteur-et-des-connecteurs)
 - [Présentation CLI](#présentation-cli-et-édition-interactive)
@@ -34,10 +34,8 @@ Python 3.12 ou supérieur est requis. Depuis la racine du dépôt :
 ```sh
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev]' -e plugins/yamcps-demo -e plugins/yamcps-demo-secrets -e plugins/yamcps-demo-rag
+python -m pip install -e '.[dev]' -e plugins/yamcps-demo -e plugins/yamcps-demo-secrets
 python -m pip install radon bandit coverage
-# Optionnel, pour le téléchargement et l’exécution des modèles sémantiques :
-python -m pip install -e '.[rag]'
 ```
 
 Les dépendances de développement actuelles incluent Ruff, mypy, pytest et les outils de
@@ -91,36 +89,13 @@ Maintenir une couverture de lignes **strictement supérieure à 80 %** sur le c�
 du dépôt :
 
 ```sh
-coverage run --source=yamcps,yamcps_demo,yamcps_demo_secrets,yamcps_demo_rag -m pytest -q
+coverage run --source=yamcps,yamcps_demo,yamcps_demo_secrets -m pytest -q
 coverage report --show-missing --fail-under=81
 python -m unittest discover -s tests -p 'test_*.py'
 ```
 
 Le runner unittest seul ne collecte pas les fonctions pytest existantes : son succès ne remplace pas
 celui de la suite complète. Le test HTTP nécessite de pouvoir ouvrir un port loopback.
-
-### Organisation des tests RAG
-
-Les tests sont regroupés par responsabilité, sans dépendance à un modèle téléchargé :
-
-| Fichier | Périmètre |
-| --- | --- |
-| `tests/test_rag_index.py` | Snapshots SQLite, recherche, citations, namespaces et rollback |
-| `tests/test_rag_embeddings.py` | Validation des vecteurs, chargement hors ligne et empreinte du modèle |
-| `tests/test_rag_context.py` | Configuration, factories paresseuses et accès concurrents |
-| `tests/test_rag_capability.py` | Déclaration et injection de la capacité dans les connecteurs |
-| `tests/test_model_download.py` | Téléchargement simulé, validation des fichiers et commande CLI |
-| `tests/test_demo_rag.py` | Intégrations MCP en mémoire, stdio et HTTP local |
-
-Pour exécuter uniquement les tests du backend, du contexte, des embeddings et de l’injection avec le
-runner standard :
-
-```sh
-python -m unittest discover -s tests -p 'test_rag_*.py'
-```
-
-Cette sélection ne remplace pas la suite complète : les téléchargements simulés et les intégrations
-MCP restent exécutés par les commandes générales ci-dessus.
 
 ## Vérifications avant une pull request
 
@@ -130,13 +105,12 @@ ruff check src plugins .github/workflows tests
 mypy src plugins/*/src .github/workflows
 radon cc src plugins/*/src .github/workflows -s -a
 bandit -r src plugins/*/src .github/workflows
-coverage run --source=yamcps,yamcps_demo,yamcps_demo_secrets,yamcps_demo_rag -m pytest -q
+coverage run --source=yamcps,yamcps_demo,yamcps_demo_secrets -m pytest -q
 coverage report --show-missing --fail-under=81
 python -m unittest discover -s tests -p 'test_*.py'
 python -m build
 python -m build plugins/yamcps-demo --outdir plugins/yamcps-demo/dist
 python -m build plugins/yamcps-demo-secrets --outdir plugins/yamcps-demo-secrets/dist
-python -m build plugins/yamcps-demo-rag --outdir plugins/yamcps-demo-rag/dist
 python -m pip install twine
 python -m twine check --strict dist/* plugins/*/dist/*
 ```
@@ -153,7 +127,7 @@ push sur `main` et à la demande. Il reprend les commandes ci-dessus :
 
 - job `checks`, sur Python 3.12 et 3.13 : Ruff (format et lint), mypy strict, Radon, Bandit,
   pytest sous Coverage avec `--fail-under=81`, puis `python -m unittest discover` ;
-- job `build` : construction du package de base et des trois plugins de démonstration, puis
+- job `build` : construction du package de base et des deux plugins de démonstration, puis
   `twine check --strict`.
 
 Radon est informatif, faute de seuil bloquant. Bandit affiche son rapport complet puis échoue sur
@@ -252,7 +226,7 @@ Le workflow de publication s’exécute uniquement sur une release publiée, jam
 vérifie l’appartenance du commit à l’historique de `main`, construit uniquement le projet racine,
 puis exige exactement un wheel et un sdist dont les métadonnées déclarent `yamcps` et la version du
 tag. Il transmet uniquement ces deux archives au job de publication. Les plugins ne sont ni
-construits ni téléversés par ce workflow. Le sdist de base conserve uniquement les trois plugins de
+construits ni téléversés par ce workflow. Le sdist de base conserve uniquement les deux plugins de
 démonstration pour ses tests ; aucun plugin métier externe n’y est embarqué.
 
 Les versions PyPI sont immuables : augmenter la version pour chaque publication. Ne déclencher
@@ -281,7 +255,6 @@ flowchart TB
         mcp["StrictServer / SDK MCP : outils, ressources et prompts"]
         plugins["Connecteurs sélectionnés : packages yamcps-* indépendants"]
         skills["SkillCatalog : index et ressources de fichiers"]
-        rag["RagContext : capacité RAG facultative"]
         cli --> discovery
         discovery --> plugins
         cli --> composition
@@ -290,8 +263,7 @@ flowchart TB
         plugins -->|register| mcp
         plugins -->|skill_roots facultatif| skills
         skills --> mcp
-        composition -->|configure_rag facultatif| rag
-        plugins -->|accès depuis les handlers| rag
+        composition -->|configure_peers facultatif| plugins
     end
     client <-->|stdio ou HTTP loopback| mcp
 ```
@@ -308,9 +280,9 @@ flowchart TB
   HTTP n’y figure jamais (`<token>` ou saisie masquée VS Code). Couvert par
   `tests/test_client_config.py`.
 - `src/yamcps/doctor.py` : diagnostics de `yamcps doctor` (Python, plugins, configurations,
-  secrets, token HTTP, modèles RAG). Chaque vérification renvoie des `Check` sans valeur
-  secrète ; aucun appel réseau, aucune modification du coffre ou de la configuration et aucun
-  chargement de modèle. Les plugins sont chargés un par un pour signaler chaque erreur. Couvert par `tests/test_doctor.py`.
+  secrets, token HTTP, `doctor_checks()` des plugins, commandes `yamcps.cli`). Chaque vérification
+  renvoie des `Check` sans valeur secrète ; aucun appel réseau, aucune modification du coffre ou
+  de la configuration. Les plugins sont chargés un par un pour signaler chaque erreur. Couvert par `tests/test_doctor.py`.
 - `src/yamcps/http_auth.py` : token Bearer HTTP (chargement, rotation, robustesse) et
   lancement de l’application HTTP. Couvert par `tests/test_http_auth.py`.
 - `src/yamcps/http_security.py` : garde-fous d’exposition HTTP (`--allow-remote`,
@@ -328,7 +300,6 @@ flowchart TB
 - `plugins/yamcps-demo` : distribution autonome servant d’exemple.
 - `plugins/yamcps-demo-secrets` : exemple avec trois secrets déclarés, helpers Bearer/Basic
   et outil de statut local ne révélant aucun identifiant.
-- `plugins/yamcps-demo-rag` : exemple de backend RAG autonome, sans réseau ni modèle.
 - `tests` : tests du cœur et intégrations avec le client MCP officiel.
 
 La CLI découvre les entry points `yamcps.connectors`. Sans `--connector`, elle charge toutes les
@@ -341,7 +312,7 @@ cet ordre :
 2. Évaluer leurs besoins conditionnels en secrets et collecter les secrets manquants.
 3. Injecter les secrets avec `configure(secrets)`, puis les configurations avec
    `configure_configs(configs)`.
-4. Injecter les contextes RAG paresseux et indexer les skills.
+4. Indexer les skills, puis appeler `configure_peers(peers)` des connecteurs qui le déclarent.
 5. Construire le serveur MCP et enregistrer les outils, prompts et ressources.
 6. Lancer le transport choisi.
 
@@ -457,8 +428,7 @@ flowchart TD
     load --> secrets["Résoudre les secrets depuis le coffre"]
     secrets --> configs["Résoudre les paramètres non secrets"]
     configs --> configure["Pour chaque connecteur : configure puis configure_configs, si présents"]
-    configure --> rag["Facultatif : rag_config puis configure_rag avec un contexte paresseux"]
-    rag --> skills["Facultatif : skill_roots et indexation des fichiers"]
+    configure --> skills["Facultatif : skill_roots et indexation des fichiers"]
     skills --> next{"Autre connecteur ?"}
     next -->|Oui| configure
     next -->|Non| peers["Facultatif : configure_peers avec les autres connecteurs chargés"]
@@ -662,13 +632,13 @@ qui l’utilise dans ses tests déclare `yamcps>=0.5` dans ses dépendances de d
 
 | API | Rôle |
 | --- | --- |
-| `assert_plugin_contract(id, secrets=, configs=, rag_dir=)` | Lance toutes les vérifications ci-dessous (asynchrone) |
+| `assert_plugin_contract(id, secrets=, configs=)` | Lance toutes les vérifications ci-dessous (asynchrone) |
 | `assert_entry_point(id)` | Entry point présent, factory sans argument, `id` identique, `api_version` déclaré et pris en charge, hooks synchrones et appariés |
 | `assert_api_version(connector)` | `api_version` déclaré explicitement et pris en charge par la version de yamcps installée |
 | `assert_no_network_on_import(id)` | Import et factory exécutés dans un interpréteur neuf où sockets et DNS sont bloqués |
 | `assert_skills(connector)` | Indexation des skills comme au démarrage : frontmatter, nom préfixé, refus des symlinks |
 | `assert_prefixed_names(server, id)` | Outils et prompts préfixés par `<id>_` (`demo-secrets` → `demo_secrets_`) |
-| `create_test_server(ids, secrets=, configs=, vault=, rag_dir=)` | Serveur en mémoire, non interactif, sans lire l’environnement, `~/.config` ni le coffre réel |
+| `create_test_server(ids, secrets=, configs=, vault=)` | Serveur en mémoire, non interactif, sans lire l’environnement, `~/.config` ni le coffre réel |
 | `connect(server)` | Client MCP en mémoire (`tool_names()`, `prompt_names()`, `call_tool()`, `read_text()`, `list_skills()`, `get_skill()`, SDK via `.mcp`) |
 | `create_fake_vault(dossier, secrets)` | Vrai coffre chiffré avec une clé aléatoire, dans un dossier temporaire |
 | `connector_secrets(id, valeurs)`, `connector_configs(id, valeurs)` | Vues injectées dans `configure()` et `configure_configs()`, pour les tests unitaires des hooks |
@@ -698,11 +668,9 @@ class GitHubContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await client.call_tool("github_status"), {"result": "ready"})
 ```
 
-Avec pytest, les mêmes appels s’écrivent dans des fonctions `async def` (pytest-asyncio). Pour un
-plugin RAG, passer un dossier temporaire dans `rag_dir` : la base n’y est créée qu’au premier
-appel d’outil. Les valeurs factices ne doivent jamais être de vrais identifiants. La vérification
+Avec pytest, les mêmes appels s’écrivent dans des fonctions `async def` (pytest-asyncio). Les valeurs factices ne doivent jamais être de vrais identifiants. La vérification
 réseau lance un sous-processus avec l’interpréteur courant ; `check_import=False` la désactive
-lorsqu’un test l’exécute déjà séparément. `tests/test_demo_contracts.py` applique ce kit aux trois
+lorsqu’un test l’exécute déjà séparément. `tests/test_demo_contracts.py` applique ce kit aux deux
 plugins de démonstration.
 
 ## Configurations non secrètes des plugins
@@ -751,7 +719,7 @@ Sans défaut (`default=None`), un champ exige une valeur non vide. Un défaut ch
 facultatif ; `default=""` permet de désactiver une option. Les noms suivent le kebab-case et sont
 uniques par connecteur.
 
-Les configurations sont injectées après `configure(secrets)`, avant le RAG, les skills et
+Les configurations sont injectées après `configure(secrets)`, avant les skills, `configure_peers()` et
 l’enregistrement des handlers. Les connecteurs sans ces hooks restent utilisables ; sans
 déclaration, aucun fichier de configuration n’est lu. L’API Python accepte
 `create_server(config_values={...})` pour remplacer le fichier et l’environnement, ou un
@@ -1058,7 +1026,7 @@ Deux informations distinctes décrivent la compatibilité d’un plugin :
   chargement* qu’il implémente : factory, `id`, `register()` et hooks facultatifs avec leurs
   signatures et leur ordre d’appel. Le moteur la vérifie au chargement.
 - **La plage `yamcps>=…,<…`** du `pyproject.toml` couvre le reste de l’API Python utilisée
-  (`yamcps.testing`, `yamcps.rag`, `SecretSpec`…) et reste nécessaire pour pip.
+  (`yamcps.testing`, `Check`, `SecretSpec`…) et reste nécessaire pour pip.
 
 yamcps expose `yamcps.PLUGIN_API_VERSION` (version courante, actuellement `1`) et
 `yamcps.SUPPORTED_PLUGIN_API_VERSIONS` (versions chargeables, actuellement `(1,)`). Au chargement :
@@ -1087,6 +1055,10 @@ Règles d’évolution du contrat :
   plugins ; son retrait est annoncé dans les notes de version.
 - La tolérance envers les plugins sans `api_version` pourra être retirée à la même occasion, avec
   préavis dans les notes de version.
+- Exception décidée pour 0.6.0 : les hooks `rag_config()`/`configure_rag()` sont retirés sans
+  incrémenter `api_version`, car ils ne concernaient que les plugins RAG et que les incrémenter
+  aurait rendu inchargeables tous les autres plugins. Un connecteur qui les déclare encore est
+  refusé au chargement avec un message vers `yamcps-core-rag` (`yamcps.connectors.REMOVED_HOOKS`).
 
 Après 1.0, un plugin qui déclare une version prise en charge peut donc borner yamcps à la majeure
 (`yamcps>=1.2,<2`) au lieu de la mineure suivante. Avant 1.0, garder la borne haute sur la mineure
@@ -1136,367 +1108,39 @@ plusieurs dizaines de Mo : la commande prend quelques secondes et n’est jamais
 démarrage ni à l’import. Les tests (`tests/test_plugin_search.py`) remplacent l’ouverture d’URL
 et l’appel à pip, et n’accèdent jamais au réseau.
 
-## Recherche documentaire et RAG local
+## Recherche documentaire et RAG (plugin `yamcps-core-rag`)
 
-Le package de base `yamcps` inclut la capacité RAG dans `yamcps.rag`. Chaque plugin peut y
-souscrire, comme il peut fournir des skills ou déclarer des secrets. Il n’existe plus de
-distribution séparée `yamcps-rag-core` à installer.
+Depuis yamcps 0.6.0, le moteur ne contient plus aucun code RAG : `yamcps.rag`, les hooks
+`rag_config()`/`configure_rag()`, la commande `yamcps models download`, l’extra `rag`, le
+diagnostic des modèles et le plugin `yamcps-demo-rag` ont été retirés. La recherche
+documentaire est fournie par le plugin
+[yamcps-core-rag](https://github.com/JoReci2/yamcps-core-rag), chargé comme n’importe quel
+connecteur. Il s’appuie uniquement sur les points d’extension génériques du moteur :
 
-| Composant | Responsabilité |
+| Besoin | Point d’extension utilisé par `yamcps-core-rag` |
 | --- | --- |
-| `yamcps.rag` dans le moteur | Contrat de backend, contexte par plugin et implémentation SQLite par défaut |
-| Plugin métier | Choisir les sources et corpus, extraire les textes et exposer les outils MCP |
-| Client IA | Composer une réponse à partir des passages et de leurs références |
-
-Le contrat minimal d’un connecteur reste `id` et `register()`. Le RAG est une capacité optionnelle :
-les plugins existants n’ont pas à changer. Aucun index n’est créé et aucun modèle n’est chargé au
-démarrage du serveur par le moteur. Aucun outil RAG universel n’est ajouté automatiquement.
-
-Le protocole structurel `yamcps.rag.RetrievalIndex` permet à chaque plugin de réutiliser le backend
-local ou de fournir sa propre implémentation. Ajouter un connecteur ne nécessite aucune modification
-du moteur ni de liste centralisée : l’installation de son entry point `yamcps.connectors` suffit à
-sa découverte.
-
-### Flux RAG et responsabilités
-
-Le démarrage injecte uniquement le contexte. Au premier accès à `rag.index`, ce
-contexte construit le backend sous verrou et le conserve après réussite. Le schéma
-ci-dessous distingue l’ingestion explicite des lectures déclenchées par le client.
-
-```mermaid
-flowchart TB
-    context["RagContext injecté au démarrage"]
-    access["Premier accès à rag.index hors démarrage"]
-    choice{"index_factory fournie ?"}
-    custom["Backend du plugin : RetrievalIndex"]
-    default["Backend par défaut : Index SQLite et modèle local facultatif"]
-    context --> access --> choice
-    choice -->|Oui| custom
-    choice -->|Non| default
-    custom --> backend["Backend conservé dans le contexte"]
-    default --> backend
-    sources["Sources choisies par le plugin : API, fichiers, dépôts"]
-    extraction["Plugin : extraction du texte et métadonnées"]
-    snapshot["Ingestion explicite : sync du snapshot complet du corpus"]
-    sources --> extraction --> snapshot
-    snapshot -->|écriture| backend
-    client["Client MCP"] -->|appel d’outil| handler["Handler du plugin"]
-    handler -->|search, get_document, get_passage, status| backend
-    backend -->|passages et références| handler
-    handler -->|résultats MCP| client
-```
-
-Avec le backend par défaut, seule la synchronisation crée et alimente la base ;
-préparer l’objet `Index` ne l’écrit pas. Le plugin expose les outils et les ressources
-de citations nécessaires. Le client compose la réponse ; le moteur RAG ne réalise
-ni extraction des fichiers ni génération de texte.
-
-### Activer le RAG dans un plugin
-
-Implémenter les deux hooks synchrones suivants :
-
-```python
-from mcp.server import MCPServer
-from yamcps import RagConfig, RagContext
-
-
-class MyConnector:
-    id = "my-plugin"
-
-    def rag_config(self) -> RagConfig:
-        return RagConfig()
-
-    def configure_rag(self, rag: RagContext) -> None:
-        self.rag = rag
-
-    def register(self, server: MCPServer) -> None:
-        # Enregistrer les handlers métier ici. Dans un handler, utiliser
-        # self.rag.index.search(...) ou self.rag.index.get_document(...).
-        # L'ingestion appelle self.rag.index.sync(...) hors démarrage MCP.
-        pass
-```
-
-Le serveur appelle les hooks après la configuration des secrets et des paramètres non secrets, avant
-les skills et l’enregistrement des handlers. Il fournit une seule instance de `RagContext` à chaque
-plugin sélectionné. Les deux hooks doivent être présents et synchrones ; une déclaration invalide
-empêche le démarrage avec une erreur identifiant le plugin. Le contexte crée son backend à la
-demande, sous verrou, puis conserve cette même instance lors de ses accès successifs et concurrents.
-Le protocole facultatif `RagProvider` décrit les deux hooks ; les erreurs de configuration sont
-signalées sans divulguer les chemins ou les secrets.
-
-Sans chemin explicite, l’index est situé sous
-`~/.local/share/yamcps/rag/<identifiant-plugin>.sqlite3`. `YAMCPS_RAG_DIR` change le répertoire de
-base. `RagConfig(index_path=Path(...), model_path=Path(...))` permet au plugin de choisir une base
-et un modèle local. Un chemin d’index explicite prévaut sur `YAMCPS_RAG_DIR`. Cette séparation par
-défaut évite les collisions, sans constituer une sandbox ou un mécanisme d’autorisation.
-
-Avec le backend par défaut, accéder à `rag.index` prépare l’objet et charge le modèle si demandé,
-mais ne crée pas la base SQLite. Seule une synchronisation écrit les documents. Ne pas accéder à
-l’index, aux sources ni au modèle dans les hooks ou dans `register()` : conserver les traitements
-dans les handlers ou une commande d’ingestion séparée. Pour un handler async, déporter les
-opérations bloquantes dans un thread.
-
-### Étendre le backend RAG
-
-Le point d’extension est une factory Python synchrone et paresseuse :
-
-```python
-from pathlib import Path
-from yamcps.rag import Index, RagConfig, RetrievalIndex
-
-
-def create_backend(path: Path) -> RetrievalIndex:
-    return Index(path)  # Ou un backend fourni intégralement par le plugin.
-
-
-# Dans rag_config() du connecteur :
-config = RagConfig(index_factory=create_backend)
-```
-
-La factory reçoit le chemin résolu pour le connecteur ; un backend distant peut l’ignorer. Elle est
-appelée au premier accès à `rag.index`, une seule fois après réussite, sous verrou. Un échec permet
-une nouvelle tentative au prochain accès. Elle possède ses choix de modèle, découpage et stockage :
-`model_path` est donc incompatible avec `index_factory`. Sans factory, SQLite et le modèle local
-facultatif restent utilisés. Les hooks ne doivent pas accéder à `rag.index`.
-
-Le contrat conserve `sync` (snapshot complet), `search`, `get_document`, `get_passage` et `status`.
-Les opérations et leurs résultats doivent respecter les sémantiques du contrat de l’index, notamment
-les frontières de corpus, les filtres, les citations et l’atomicité des snapshots. Les backends
-synchrones doivent supporter les appels concurrents ; les handlers async déportent leurs opérations
-bloquantes dans un thread. Aucun cycle de vie de client réseau persistant n’est fourni par ce
-contrat : utiliser des ressources bornées à chaque opération.
-
-Un backend alternatif peut être livré dans un dépôt externe ; ses dépendances ne sont pas imposées
-au package de base.
-
-#### Plugin de démonstration
-
-Le package [yamcps-demo-rag](plugins/yamcps-demo-rag/README.md) constitue un exemple sans réseau ni
-modèle. Il illustre la factory, l’injection paresseuse, une ingestion explicite et la résolution de
-citations.
-
-### Utilisation directe en Python
-
-Les primitives RAG sont aussi utilisables depuis un script Python avec le package de base :
-
-```sh
-python -m pip install -e .
-```
-
-Exemple complet, sans modèle d’embeddings ni accès réseau :
-
-```python
-from pathlib import Path
-
-from yamcps.rag import Document, Index
-
-index = Index(Path("data/example.sqlite3"))
-corpus = "demo/specifications"
-
-documents = [
-    Document(
-        corpus=corpus,
-        document_id="SSS-DEMO",
-        revision="1.2",
-        text="SSS-REQ-0042 : le système doit sauvegarder sa configuration chaque soir.",
-        metadata={"type": "SSS", "baseline": "v1", "status": "approved"},
-    )
-]
-
-# Créer l'index et synchroniser la liste complète des révisions du corpus.
-print(index.sync(corpus, documents))
-
-hits = index.search(
-    "SSS-REQ-0042",
-    corpus,
-    filters={"baseline": "v1", "status": "approved"},
-    limit=5,
-)
-for hit in hits:
-    print(hit.document_id, hit.revision, hit.source_uri)
-    print(hit.text)
-    print(index.get_passage(hit.passage_id).indexed_at)
-
-source = index.get_document(corpus, "SSS-DEMO", "1.2")
-print(source.text)
-print(index.status(corpus))
-```
-
-L’exemple crée `data/example.sqlite3` dans le répertoire courant. `Document.text` contient le
-**texte déjà extrait** : la bibliothèque ne lit pas elle-même les PDF, DOCX, API ou dépôts. Cette
-extraction appartient au plugin ou au script appelant. Le nom du corpus est une chaîne de
-classement, pas un chemin de dossier.
-
-#### Synchronisation et conservation des versions
-
-**`Index.sync(corpus, documents)` reçoit un snapshot complet du corpus, pas une liste de documents à
-ajouter.** Une révision absente de cette liste est supprimée. Une liste vide efface tous les
-documents de ce corpus. Les autres corpus restent inchangés. Pour conserver plusieurs révisions, les
-fournir toutes à chaque appel.
-
-La synchronisation retourne `updated`, `unchanged` et `deleted`. L’empreinte tient compte du
-contenu, des métadonnées et du découpage ; un document identique évite le recalcul de ses passages
-et embeddings. Les changements d’un corpus sont transactionnels : une erreur d’embedding annule les
-mises à jour de l’appel.
-
-Le découpage par défaut fait au plus 1200 caractères par passage, sans chevauchement. `chunk_size`
-accepte une valeur de 64 à 16000 dans `sync()`. Une modification du contenu, des métadonnées ou du
-découpage change les identifiants des passages concernés : relancer la recherche pour obtenir leurs
-nouvelles références.
-
-#### Résultats et références
-
-Chaque `SearchHit` fournit notamment `passage_id`, `corpus`, `document_id`, `revision`,
-`source_uri`, `text`, `start`, `end`, `indexed_at`, `metadata` et `score`. Les offsets `start`
-inclus et `end` exclu désignent des caractères du texte extrait, pas les pages du fichier d’origine.
-Le score sert au classement, sans représenter une probabilité de vérité.
-
-Les filtres sont des égalités sur les métadonnées, combinées par ET. La recherche exige un corpus
-explicite, une requête non vide de 4000 caractères maximum et une limite de 1 à 20 résultats. Sans
-passage correspondant, elle retourne une liste vide.
-
-`Document.source_namespace` choisit le schéma des références de source, par exemple
-`polarion://source/...` ou `demo-rag://source/...` ; il participe à l’identité du document. Le
-plugin doit enregistrer la ressource MCP correspondante s’il souhaite que ces références soient
-lisibles via MCP. Le défaut reste `docs`. Ce namespace n’est pas un contrôle d’accès. Garder les
-bases séparées : deux plugins partageant un fichier et un corpus pourraient remplacer mutuellement
-leurs snapshots.
-
-Configurer aussi `Index(source_namespace="mon-plugin", path=path)` pour résoudre les documents de ce
-namespace ; les documents d’un autre namespace sont refusés à l’ingestion. Une base existante avec
-un autre namespace est également refusée.
-
-### Télécharger un modèle pour l’utiliser localement
-
-Le moteur propose une commande explicite de téléchargement depuis Hugging Face. Elle n’est pas
-exposée au modèle comme outil MCP et ne s’exécute jamais au démarrage.
-
-Installer l’extra `rag` pour télécharger les modèles, les charger localement et calculer les
-embeddings :
-
-```sh
-python -m pip install -e '.[rag]'
-```
-
-Exemple avec un modèle Sentence Transformers multilingue :
-
-```sh
-yamcps models download sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
-```
-
-La commande affiche le chemin absolu du dossier local. Par défaut, il se trouve sous
-`~/.local/share/yamcps/models/<organisation>--<modele>/<commit>`. Définir `YAMCPS_MODELS_DIR` pour
-changer la racine. Une destination explicite permet de choisir le dossier à transférer sur une
-machine hors ligne :
-
-```sh
-yamcps models download sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 \
-  --revision main --destination /chemin/vers/un-nouveau-dossier
-```
-
-`--revision` accepte une branche, un tag ou un commit ; la commande résout cette révision en commit
-avant de télécharger. `yamcps-model.json` conserve le dépôt, la révision demandée et le commit
-obtenu. Le téléchargement préfère les poids Safetensors lorsqu’ils sont disponibles, avec un repli
-sur les poids binaires. Les exports ONNX/OpenVINO et fichiers Python ne sont pas téléchargés. Le
-format attendu est un pipeline de modules standards Sentence Transformers avec `modules.json` ; les
-modules Python personnalisés ne sont pas pris en charge. La validation vérifie sa structure et la
-présence de poids ; elle ne charge pas le modèle et ne mesure pas sa qualité sémantique.
-
-`yamcps models download` utilise le module `yamcps.rag.download`. Un verrou par destination évite
-les écritures concurrentes. Les métadonnées Hub temporaires sont retirées pour préserver l’empreinte
-locale du modèle.
-
-Les fichiers sont préparés dans un dossier temporaire, puis publiés sous leur chemin final seulement
-après validation. Une destination existante n’est pas écrasée. En cas d’erreur, les fichiers
-partiels de cet essai sont retirés. Cette V1 ne propose pas de reprise des téléchargements
-interrompus, de mise à jour ou de suppression automatique des modèles.
-
-Pour un dépôt privé ou à accès restreint, fournir `HF_TOKEN` dans l’environnement et disposer des
-droits nécessaires sur Hugging Face. Aucun token n’est accepté comme argument CLI ou écrit dans le
-manifeste. Sans `HF_TOKEN`, la requête est anonyme. Les erreurs affichées n’incluent pas les
-diagnostics bruts du fournisseur.
-
-Fournir le dossier dans `RagConfig(model_path=Path(...))` pour utiliser le modèle. Télécharger un
-modèle ne l’active pas automatiquement et ne réindexe aucun corpus. Après copie du dossier vers une
-machine hors ligne, utiliser son nouveau chemin local et installer aussi les dépendances Python de
-l’extra `rag` sur cette machine. Le chargement reste en mode local, sans code distant ni
-téléchargement implicite. Un nouveau modèle exige un nouvel index.
-
-Références : [API de téléchargement Hugging
-Face](https://huggingface.co/docs/huggingface_hub/en/package_reference/file_download) et [fiche du
-modèle
-d’exemple](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2).
-
-### Recherche lexicale ou hybride
-
-Sans fournisseur d’embeddings, le mode est **lexical** : classement par recouvrement de tokens,
-utile notamment pour les identifiants d’exigences. Il ne comprend pas les synonymes. SQLite stocke
-alors documents et passages sans vecteurs.
-
-Pour activer les embeddings, installer l’extra optionnel :
-
-```sh
-python -m pip install -e '.[rag]'
-```
-
-Avec un modèle Sentence Transformers déjà disponible localement, remplacer la construction de
-l’index Python par :
-
-```python
-from pathlib import Path
-
-from yamcps.rag import Index, LocalSentenceTransformer
-
-embedder = LocalSentenceTransformer(Path("/chemin/absolu/vers/modele-local"))
-index = Index(Path("data/example-hybrid.sqlite3"), embedder=embedder)
-```
-
-Appeler ensuite `sync()` et `search()` comme dans l’exemple précédent, avec la même configuration.
-Le mode hybride combine recouvrement lexical et cosinus des vecteurs à poids égaux. Aucun modèle
-n’est fourni ou téléchargé automatiquement ; le dossier local doit contenir un modèle compatible. Le
-chargement de code distant est désactivé. La qualité sémantique dépend du modèle choisi et reste à
-évaluer sur vos questions.
-
-Un index possède **une seule configuration d’embeddings**, partagée entre ses corpus. Utiliser le
-même modèle pour ingestion et recherche. L’adaptateur calcule une empreinte des fichiers du modèle ;
-changer de modèle ou passer du lexical à l’hybride exige un nouvel index et une réindexation. Le
-protocole `Embedder` permet un autre fournisseur avec `identity: str` et `embed(text) ->
-list[float]` ; son identité doit changer avec son modèle/prétraitement, et ses vecteurs doivent être
-finis, non nuls et de dimension constante.
-
-### Limites et erreurs courantes
-
-Les limites suivantes concernent le backend SQLite fourni par défaut ; un backend personnalisé
-possède ses propres caractéristiques de recherche.
-
-- **Index absent** : appeler `sync()` en Python avant toute lecture.
-  Les opérations de lecture ne créent pas la base.
-- **Configuration incompatible** : vérifier le mode et le modèle utilisés. Choisir
-  une nouvelle base pour un autre modèle plutôt que de mélanger les espaces vectoriels.
-- **Ancien passage introuvable** : sa source a pu changer ou être retirée ; refaire
-  une recherche et consulter les nouvelles références.
-- **Recherche lente** : la V1 parcourt les passages du corpus en mémoire. Elle vise
-  les petits corpus, sans moteur ANN, BM25, reranker ou cache de réponses.
-- **Source et permissions** : SQLite conserve les contenus en clair. Les corpus et
-  filtres ne constituent pas des autorisations multi-utilisateur. L'index est une
-  copie ; la date des passages ne certifie pas la fraîcheur du référentiel source.
-
-Le module RAG n’ajoute aucun traitement OCR ni génération de réponse. Il est inclus dans le wheel de
-base `yamcps` publié par le workflow PyPI. Les plugins et les dépendances de l’extra `rag` ne sont
-pas embarqués dans ce wheel.
-
-L’ingestion incrémentale, le partage des modèles, la recherche fédérée et le cycle de vie des
-backends persistants restent des capacités futures distinctes.
-
-### Migration de la première version de la branche RAG
-
-Remplacer les imports `yamcps_rag_core` par `yamcps.rag` et installer `yamcps` au lieu de la
-distribution séparée. Pour réutiliser un ancien index, fournir son chemin à `Index` ou
-`RagConfig.index_path` : le format SQLite reste inchangé. Utiliser un environnement virtuel neuf ou
-retirer l’ancienne distribution.
-
-Le [contrat de configuration](#configurations-non-secrètes-des-plugins) décrit `required_configs()`,
-`configure_configs()`, le fichier JSON et les priorités de résolution.
+| Découvrir les sources RAG des autres plugins | `configure_peers(peers)` |
+| Exposer la recherche aux clients MCP | `register(server)`, comme tout connecteur |
+| Télécharger un modèle local | Commande `yamcps rag …` via l’entry point `yamcps.cli` |
+| Vérifier les modèles déclarés | `doctor_checks()` |
+
+### Migrer un plugin RAG
+
+1. Ajouter la dépendance `yamcps-core-rag` et remplacer les imports `yamcps.rag` par ceux du
+   package `yamcps_core_rag` (contrat `RetrievalIndex`, `Index`, `Document`…), selon sa
+   documentation.
+2. Supprimer `rag_config()` et `configure_rag()` : yamcps 0.6 refuse un connecteur qui les
+   déclare encore, avec un message explicite au chargement.
+3. Déclarer la source selon le contrat de `yamcps-core-rag`, que le plugin découvre via
+   `configure_peers()`. Les secrets et paramètres de la source restent ceux de son propre
+   connecteur.
+4. Remplacer `yamcps[rag]` par l’extra correspondant de `yamcps-core-rag`, et
+   `yamcps models download` par sa commande CLI.
+5. Relever la borne `yamcps>=0.6,<0.7` et retirer `rag_dir=` des appels à
+   `create_test_server()`/`assert_plugin_contract()`.
+
+Le format SQLite des index existants est repris par `yamcps-core-rag` ; consulter son guide de
+migration pour l’emplacement des bases (`YAMCPS_RAG_DIR`) et des modèles (`YAMCPS_MODELS_DIR`).
 
 ## Essayer le plugin de démonstration des secrets
 

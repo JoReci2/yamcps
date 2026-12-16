@@ -34,13 +34,11 @@ _SYNC_HOOKS = (
     "required_secrets_for_configs",
     "required_configs",
     "configure_configs",
-    "rag_config",
-    "configure_rag",
     "skill_roots",
     "configure_peers",
     "doctor_checks",
 )
-_PAIRED_HOOKS = (("required_configs", "configure_configs"), ("rag_config", "configure_rag"))
+_PAIRED_HOOKS = (("required_configs", "configure_configs"),)
 
 # Executed in a fresh interpreter so that modules already imported by the test
 # process cannot hide network calls made at import time.
@@ -255,7 +253,6 @@ async def assert_plugin_contract(
     *,
     secrets: Mapping[str, str] | None = None,
     configs: Mapping[str, str] | None = None,
-    rag_dir: Path | None = None,
     check_import: bool = True,
 ) -> Connector:
     """Run every contract check on one installed plugin.
@@ -267,7 +264,6 @@ async def assert_plugin_contract(
         name: Entry point name, equal to the connector identifier.
         secrets: Fake credentials keyed by kebab-case field name.
         configs: Fake plaintext settings keyed by kebab-case field name.
-        rag_dir: Directory for RAG databases; pass a temporary one for RAG plugins.
         check_import: Set to False to skip the subprocess network probe.
 
     Returns:
@@ -285,7 +281,6 @@ async def assert_plugin_contract(
             name,
             secrets={name: secrets or {}},
             configs={name: configs or {}},
-            rag_dir=rag_dir,
         )
     except (ConnectorError, ConfigError, SecretError) as exc:
         raise AssertionError(f"Connector {name!r} cannot start: {exc}") from exc

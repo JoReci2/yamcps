@@ -24,7 +24,6 @@ dependencies = [
 yamcps = "yamcps.cli:main"
 
 [project.optional-dependencies]
-rag = ["sentence-transformers>=3,<6", "huggingface-hub>=0.34,<2"]
 dev = ["pytest>=8", "pytest-asyncio>=1", "ruff", "mypy", "types-PyYAML", "types-Pygments", "build", "hatchling", "hatch-vcs>=0.4,<1", "packaging>=24"]
 
 [tool.hatch.version]

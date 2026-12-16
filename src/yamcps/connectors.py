@@ -13,7 +13,6 @@ from mcp.server import MCPServer
 
 from yamcps.configs import ConfigSpec, ConnectorConfigs
 from yamcps.diagnostics import Check
-from yamcps.rag import RagConfig, RagContext
 from yamcps.secrets import ConnectorSecrets, SecretSpec
 
 logger = logging.getLogger(__name__)
@@ -23,6 +22,9 @@ PLUGIN_API_VERSION = 1
 
 SUPPORTED_PLUGIN_API_VERSIONS: tuple[int, ...] = (1,)
 """Contract versions this yamcps release can load, oldest first."""
+
+REMOVED_HOOKS = ("rag_config", "configure_rag")
+"""Hooks removed in yamcps 0.6.0; a connector still declaring them is refused at load time."""
 
 
 class Connector(Protocol):
@@ -80,26 +82,6 @@ class SkillProvider(Protocol):
     def skill_roots(self) -> Iterable[Path]: ...
 
 
-class RagProvider(Protocol):
-    """Optional paired hooks for receiving core-managed retrieval."""
-
-    def rag_config(self) -> RagConfig:
-        """Declare retrieval options without loading models or reading sources.
-
-        Returns:
-            Configuration for the connector's index and optional local embeddings.
-        """
-        ...
-
-    def configure_rag(self, rag: RagContext) -> None:
-        """Receive a lazy retrieval context before skills and handlers are registered.
-
-        Args:
-            rag: Context scoped by the connector's identifier.
-        """
-        ...
-
-
 class PeerConsumer(Protocol):
     """Optional hook giving a connector a read-only view of the other loaded connectors."""
 
@@ -144,7 +126,7 @@ class ConfigProvider(Protocol):
         ...
 
     def configure_configs(self, configs: ConnectorConfigs) -> None:
-        """Receive resolved settings before RAG/skills/handler registration.
+        """Receive resolved settings before skills/handler registration.
 
         Args:
             configs: Connector-scoped plaintext values.
@@ -285,6 +267,12 @@ def _validate(connector: Connector, name: str, seen: set[str]) -> None:
     if not callable(register) or inspect.iscoroutinefunction(register):
         raise ValueError("register must be a synchronous callable")
     check_api_version(connector)
+    removed = [hook for hook in REMOVED_HOOKS if hasattr(connector, hook)]
+    if removed:
+        raise ValueError(
+            f"{' and '.join(removed)} were removed in yamcps 0.6; retrieval is now provided "
+            "by the yamcps-core-rag plugin (see its migration guide)"
+        )
 
 
 def discover() -> dict[str, EntryPoint]:

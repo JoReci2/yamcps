@@ -52,16 +52,6 @@ class DemoContractTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(AssertionError, "demo-secrets.*cannot start"):
             await assert_plugin_contract("demo-secrets", check_import=False)
 
-    async def test_demo_rag(self) -> None:
-        rag_dir = self.root / "rag"
-        await assert_plugin_contract("demo-rag", rag_dir=rag_dir)
-        self.assertFalse(rag_dir.exists())
-        async with connect(create_test_server("demo-rag", rag_dir=rag_dir)) as client:
-            await client.call_tool("demo_rag_ingest")
-            result = await client.call_tool("demo_rag_search", {"query": "horaires"})
-        self.assertIn("horaires-bibliotheque", repr(result))
-        self.assertTrue((rag_dir / "demo-rag.sqlite3").is_file())
-
 
 if __name__ == "__main__":
     unittest.main()

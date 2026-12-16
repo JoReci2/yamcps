@@ -10,34 +10,12 @@ from mcp.server import MCPServer
 from yamcps.configs import ConfigError, ConfigStore, ConnectorConfigs, prepare_configs
 from yamcps.connectors import Connector, ConnectorError, configure_peers, load
 from yamcps.onboarding import prepare_secrets, requirements_for_configs
-from yamcps.rag import RagConfig, RagContext
 from yamcps.registry import StrictServer
 from yamcps.secrets import ConnectorSecrets, SecretError, SecretSpec
 from yamcps.skills import SkillCatalog
 from yamcps.vault import Vault
 
 logger = logging.getLogger(__name__)
-
-
-def _prepare_rag(connector: Connector) -> None:
-    declare = getattr(connector, "rag_config", None)
-    configure = getattr(connector, "configure_rag", None)
-    if declare is None and configure is None:
-        return
-    try:
-        if not callable(declare) or not callable(configure):
-            raise TypeError("Both RAG hooks are required")
-        if inspect.iscoroutinefunction(declare) or inspect.iscoroutinefunction(configure):
-            raise TypeError("RAG hooks must be synchronous")
-        config = declare()
-        if not isinstance(config, RagConfig):
-            raise TypeError("rag_config must return RagConfig")
-        configure(RagContext(connector.id, config))
-    except Exception:
-        raise ConnectorError(
-            f"Connector {connector.id!r} RAG configuration failed; "
-            "provide synchronous rag_config() -> RagConfig and configure_rag(context) hooks"
-        ) from None
 
 
 def _prepare_config_consumer(connector: Connector, values: Mapping[str, str]) -> None:
@@ -113,8 +91,6 @@ def _prepare_connector(
     _configure_secrets(connector, secret_values)
     logger.debug("Preparing plaintext configuration for %s", connector.id)
     _prepare_config_consumer(connector, configs)
-    logger.debug("Preparing lazy RAG context for %s", connector.id)
-    _prepare_rag(connector)
     _index_skills(connector, catalog, secret_values)
 
 

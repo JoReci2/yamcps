@@ -60,7 +60,7 @@ class AsyncConfigure(Valid):
         pass
 
 
-class HalfRag(Valid):
+class RemovedRag(Valid):
     def rag_config(self) -> object:
         return object()
 
@@ -82,7 +82,7 @@ class EntryPointTests(unittest.TestCase):
             NeedsArgument: "must take no argument, requires token",
             WrongId: "must match entry point",
             AsyncConfigure: "configure must be synchronous",
-            HalfRag: "declare rag_config and configure_rag together",
+            RemovedRag: "rag_config were removed in yamcps 0.6",
         }
         for target, message in cases.items():
             with self.subTest(target=target.__name__):
