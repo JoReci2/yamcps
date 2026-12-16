@@ -1,16 +1,12 @@
 """One-pass installation diagnostics; never prints secret values or uses the network."""
 
-import importlib.util
 import inspect
-import json
 import os
 import platform
 import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from importlib.metadata import EntryPoint, PackageNotFoundError, entry_points, version
-from pathlib import Path
-from typing import Any
 
 from yamcps.cli_extensions import cli_extensions
 from yamcps.configs import ConfigError, ConfigStore, ConnectorConfigs, _key, config_requirements
@@ -26,13 +22,12 @@ from yamcps.http_auth import (
     token_warnings,
 )
 from yamcps.onboarding import requirements_for_configs
-from yamcps.rag import RagConfig
 from yamcps.secrets import ConnectorSecrets, SecretError
 from yamcps.vault import Vault
 
 MIN_PYTHON = (3, 12)
 BUILTIN_COMMANDS = frozenset(
-    {"serve", "connectors", "secrets", "configs", "models", "client", "doctor", "new-plugin"}
+    {"serve", "connectors", "secrets", "configs", "client", "doctor", "new-plugin"}
 )
 """Top-level commands of yamcps itself, which plugin commands cannot shadow."""
 
@@ -263,80 +258,6 @@ def check_bearer_token(vault_values: Mapping[str, str] | None) -> list[Check]:
     return [_ok("http token", "set (value hidden)")]
 
 
-def _model_problem(path: Path) -> str | None:
-    if not path.is_dir():
-        return "not found"
-    try:
-        modules = json.loads((path / "modules.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return "modules.json missing or invalid"
-    if not isinstance(modules, list) or not modules:
-        return "modules.json is not a Sentence Transformers pipeline"
-    weights = (*path.rglob("*.safetensors"), *path.rglob("*.bin"))
-    return None if weights else "model weights missing"
-
-
-def _rag_config(connector: Any) -> RagConfig | None:
-    declare = getattr(connector, "rag_config", None)
-    configure = getattr(connector, "configure_rag", None)
-    if declare is None and configure is None:
-        return None
-    if not callable(declare) or not callable(configure):
-        raise TypeError
-    if inspect.iscoroutinefunction(declare) or inspect.iscoroutinefunction(configure):
-        raise TypeError
-    config = declare()
-    if not isinstance(config, RagConfig):
-        raise TypeError
-    return config
-
-
-def _rag_check(connector: Connector, config: RagConfig, installed: bool) -> Check:
-    subject = f"rag {connector.id}"
-    if config.index_factory is not None:
-        return _ok(subject, "plugin-owned backend; its models are not checked")
-    if config.model_path is None:
-        return _ok(subject, "lexical search, no model required")
-    path = config.model_path.expanduser().absolute()
-    if not installed:
-        return _error(subject, "sentence-transformers not installed", "pip install 'yamcps[rag]'")
-    problem = _model_problem(path)
-    if problem is not None:
-        fix = f"yamcps models download <organization/model> --destination {path}"
-        return _error(subject, f"model {path}: {problem}", fix)
-    return _ok(subject, f"model ready: {path}")
-
-
-def check_rag(connectors: Sequence[Connector], *, installed: bool | None = None) -> list[Check]:
-    """Check declared RAG models locally, without loading or downloading them.
-
-    Args:
-        connectors: Successfully loaded connectors.
-        installed: Whether sentence-transformers is importable; detected when None.
-
-    Returns:
-        One check per connector declaring RAG hooks.
-    """
-    if installed is None:
-        installed = importlib.util.find_spec("sentence_transformers") is not None
-    checks = []
-    for connector in connectors:
-        try:
-            config = _rag_config(connector)
-        except Exception:
-            checks.append(
-                _error(
-                    f"rag {connector.id}",
-                    "invalid rag_config()/configure_rag() hooks",
-                    "Provide synchronous hooks returning RagConfig",
-                )
-            )
-            continue
-        if config is not None:
-            checks.append(_rag_check(connector, config, installed))
-    return checks
-
-
 def _plugin_checks(connector: Connector) -> list[Check]:
     hook = getattr(connector, "doctor_checks", None)
     if hook is None:
@@ -411,7 +332,7 @@ def diagnose(selected: Sequence[str] | None, *, vault: Vault, store: ConfigStore
         store: Selected plaintext configuration file.
 
     Returns:
-        Ordered checks: environment, plugins, vault, settings, HTTP token, RAG,
+        Ordered checks: environment, plugins, vault, settings, HTTP token,
         plugin checks and CLI extensions.
     """
     checks = check_python()
@@ -423,7 +344,6 @@ def diagnose(selected: Sequence[str] | None, *, vault: Vault, store: ConfigStore
         *vault_checks,
         *check_settings(connectors, store, values),
         *check_bearer_token(values),
-        *check_rag(connectors),
         *check_plugin_diagnostics(connectors),
         *check_cli_extensions(BUILTIN_COMMANDS),
     ]

@@ -2,7 +2,6 @@
 
 import contextlib
 import io
-import json
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -19,14 +18,12 @@ from yamcps.doctor import (
     check_bearer_token,
     check_plugins,
     check_python,
-    check_rag,
     check_settings,
     diagnose,
     exit_code,
     read_vault,
 )
 from yamcps.http_auth import _fingerprint
-from yamcps.rag import RagConfig
 from yamcps.secrets import SecretSpec
 from yamcps.vault import Vault
 
@@ -75,18 +72,6 @@ class WithSettings(Plain):
         if configs.get("mode") is None:
             raise ValueError("mode is required")
         return [SecretSpec("token")]
-
-
-class WithRag(Plain):
-    def __init__(self, config):
-        super().__init__("docs")
-        self._config = config
-
-    def rag_config(self):
-        return self._config
-
-    def configure_rag(self, context):
-        pass
 
 
 def statuses(checks):
@@ -252,54 +237,6 @@ class VaultAndTokenTests(unittest.TestCase):
         self.assertEqual(old, "365 days old (limit: 90)")
 
 
-class RagTests(unittest.TestCase):
-    def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.model = Path(directory.name) / "model"
-
-    def rag(self, config, installed=True):
-        return check_rag([Plain(), WithRag(config)], installed=installed)
-
-    def test_backends_without_models(self):
-        factory = self.rag(RagConfig(index_factory=lambda path: None))
-        self.assertEqual(statuses(factory), [("rag docs", Status.OK)])
-        self.assertIn("plugin-owned", factory[0].detail)
-        self.assertIn("lexical", self.rag(RagConfig())[0].detail)
-
-    def test_model_states(self):
-        config = RagConfig(model_path=self.model)
-        self.assertIn("rag]", self.rag(config, installed=False)[0].fix)
-        self.assertIn("not found", self.rag(config)[0].detail)
-        self.model.mkdir()
-        self.assertIn("modules.json missing", self.rag(config)[0].detail)
-        (self.model / "modules.json").write_text("{}", encoding="utf-8")
-        self.assertIn("not a Sentence", self.rag(config)[0].detail)
-        modules = [{"path": "", "type": "sentence_transformers.models.Transformer"}]
-        (self.model / "modules.json").write_text(json.dumps(modules), encoding="utf-8")
-        missing = self.rag(config)[0]
-        self.assertIn("weights missing", missing.detail)
-        self.assertIn("yamcps models download", missing.fix)
-        (self.model / "model.safetensors").write_bytes(b"0")
-        self.assertEqual(statuses(self.rag(config)), [("rag docs", Status.OK)])
-
-    def test_detects_installation_and_invalid_hooks(self):
-        with patch("importlib.util.find_spec", return_value=None):
-            checks = check_rag([WithRag(RagConfig(model_path=self.model))])
-        self.assertIn("not installed", checks[0].detail)
-        half = Plain("half")
-        half.rag_config = RagConfig
-        wrong = WithRag("not a config")
-        asynchronous = WithRag(RagConfig())
-
-        async def configure_rag(context):
-            pass
-
-        asynchronous.configure_rag = configure_rag
-        checks = check_rag([half, wrong, asynchronous], installed=True)
-        self.assertEqual([check.status for check in checks], [Status.ERROR] * 3)
-
-
 class ExitCodeTests(unittest.TestCase):
     def test_only_errors_fail(self):
         self.assertEqual(exit_code([Check(Status.OK, "a", ""), Check(Status.WARNING, "b", "")]), 0)
@@ -350,9 +287,9 @@ class CliTests(unittest.TestCase):
         return code, stdout.getvalue(), stderr.getvalue()
 
     def test_healthy_selection_exits_zero(self):
-        code, stdout, stderr = self.run_cli("--connector", "demo", "--connector", "demo-rag")
+        code, stdout, stderr = self.run_cli("--connector", "demo")
         self.assertEqual(code, 0, stdout)
-        self.assertIn("OK\tplugin demo-rag", stdout)
+        self.assertIn("OK\tplugin demo", stdout)
         self.assertIn("OK\thttp token", stdout)
         self.assertIn("0 error(s), 0 warning(s)", stderr)
 
@@ -367,7 +304,7 @@ class CliTests(unittest.TestCase):
     def test_full_pass_uses_installed_entry_points(self):
         checks = diagnose(None, vault=self.vault, store=ConfigStore(self.root / "config.json"))
         subjects = [check.subject for check in checks]
-        for subject in ("python", "plugin demo", "vault", "http token", "rag demo-rag"):
+        for subject in ("python", "plugin demo", "vault", "http token"):
             self.assertIn(subject, subjects)
 
     def test_mismatched_vault_options_are_usage_errors(self):

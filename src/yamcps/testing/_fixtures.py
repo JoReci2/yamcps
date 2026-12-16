@@ -1,9 +1,7 @@
 """Fake secrets, configuration, vault and in-memory server for plugin tests."""
 
-import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from unittest.mock import patch
 
 from mcp.server import MCPServer
 
@@ -108,7 +106,6 @@ def create_test_server(
     secrets: Values | None = None,
     configs: Values | None = None,
     vault: Vault | None = None,
-    rag_dir: Path | None = None,
 ) -> MCPServer:
     """Compose an in-memory server without touching user files or the environment.
 
@@ -121,7 +118,6 @@ def create_test_server(
         secrets: Fake credentials grouped by connector; exclusive with ``vault``.
         configs: Fake plaintext settings grouped by connector.
         vault: Vault created by ``create_fake_vault()``.
-        rag_dir: Directory for RAG databases, used instead of ``YAMCPS_RAG_DIR``.
 
     Returns:
         A server to pass to ``connect()`` or ``mcp.Client``.
@@ -135,11 +131,9 @@ def create_test_server(
     if vault is not None and secrets is not None:
         raise ValueError("Supply either secrets or vault, not both")
     selected = [names] if isinstance(names, str) else list(names)
-    environment = {} if rag_dir is None else {"YAMCPS_RAG_DIR": str(rag_dir)}
-    with patch.dict(os.environ, environment):
-        return create_server(
-            selected,
-            secret_values=None if vault is not None else secret_values(secrets),
-            vault=vault,
-            config_values=config_values(configs),
-        )
+    return create_server(
+        selected,
+        secret_values=None if vault is not None else secret_values(secrets),
+        vault=vault,
+        config_values=config_values(configs),
+    )

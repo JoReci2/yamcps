@@ -38,7 +38,7 @@ ressources et prompts à votre assistant via une interface MCP commune.
 - Connecteurs indépendants : outils, ressources et prompts MCP.
 - Skills et fichiers associés accessibles via MCP.
 - Configuration locale en JSON et coffre chiffré avec saisie interactive des secrets.
-- RAG facultatif : indexation et recherche lexicale ou sémantique locale.
+- Recherche documentaire (RAG) via le plugin [yamcps-core-rag](https://github.com/JoReci2/yamcps-core-rag).
 - Transports stdio et Streamable HTTP : loopback par défaut, authentification Bearer obligatoire,
   contrôle de l’en-tête `Origin` et écoute sur toutes les interfaces seulement avec `--allow-remote`.
 - Diagnostic de l’installation (`yamcps doctor`), génération de la configuration des clients MCP
@@ -335,7 +335,6 @@ Vérifier l’installation en une passe et afficher un rapport `OK`, `WARNING` o
 - configurations et secrets obligatoires manquants, selon la configuration résolue ;
 - présence, format, robustesse (au moins 32 caractères aléatoires) et âge (90 jours)
   du token Bearer HTTP, avec `yamcps secrets rotate-token` comme correction ;
-- état des modèles RAG déclarés : dossier local, `modules.json`, poids et extra `rag`.
 - vérifications propres aux plugins qui en déclarent (préfixées par l’identifiant du
   connecteur, par exemple `my-api/cache`) ;
 - commandes ajoutées par les plugins : noms invalides, en conflit avec une commande
@@ -530,30 +529,6 @@ une vue filtrée peut compléter le fichier avec leurs défauts. L’éditeur
 exige un terminal pour stdin et stderr ; dans les scripts ou depuis un client MCP,
 utiliser `configs set --value`. Redémarrer le serveur après modification.
 
-### `models`
-
-Un modèle sémantique est facultatif : l’installer uniquement si un plugin utilisé
-en a besoin pour sa recherche sémantique. Consulter sa documentation pour choisir
-un modèle compatible et le configurer. La recherche lexicale fonctionne sans modèle.
-
-Installer l’extra `rag`, puis télécharger un modèle compatible avec le plugin :
-
-```sh
-python -m pip install 'yamcps[rag]'
-yamcps models download sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
-```
-
-L’extra `rag` fournit les dépendances de téléchargement et d’exécution du modèle.
-L’argument `repo_id` désigne le dépôt du modèle ; `--revision` choisit sa version
-et `--destination` son dossier local. La commande retourne le chemin du modèle téléchargé : le
-renseigner
-dans la configuration du plugin, puis ingérer les documents dans un nouvel index.
-Le téléchargement n’active pas le modèle automatiquement et le serveur ne
-télécharge aucun modèle au démarrage.
-Pour un transfert hors ligne, télécharger le modèle sur une machine connectée,
-puis copier son dossier vers la machine du serveur. Installer aussi `yamcps[rag]`
-sur cette machine et configurer le plugin avec le nouveau chemin local.
-
 ### `new-plugin`
 
 ```sh
@@ -664,6 +639,7 @@ HTTP reste local par défaut ; toute écoute réseau via `--ip` nécessite un co
 
 | Plugins | Dépôt |
 | --- | --- |
+| Recherche documentaire (RAG), routage et modèles locaux | [yamcps-core-rag](https://github.com/JoReci2/yamcps-core-rag) |
 | Documents / RAG métier | [yamcps-docs](https://github.com/JoReci2/yamcps-docs) |
 | Sonarr, Radarr, Prowlarr et Seerr | [yamcps-arr](https://github.com/JoReci2/yamcps-arr) |
 | Skills de développement | [yamcps-extras](https://github.com/JoReci2/yamcps-extras) |

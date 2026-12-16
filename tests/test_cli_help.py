@@ -41,7 +41,6 @@ class CommandLineHelpTest(unittest.TestCase):
             "yamcps connectors uninstall",
             "yamcps secrets rotate-token",
             "yamcps configs edit",
-            "yamcps models download",
             "yamcps client",
             "yamcps doctor",
             "yamcps new-plugin",

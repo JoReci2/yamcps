@@ -7,7 +7,6 @@ Les connecteurs sont des packages indépendants nommés `yamcps-<nom>`.
 Lire `CONTRIBUTING.md` avant de modifier l’architecture ou le contrat des plugins
 et pour le workflow de contribution ; lire `README.md` pour le comportement utilisateur.
 
-- `src/yamcps/rag` : capacité RAG native facultative pour les connecteurs.
 - `src/yamcps` : cœur, CLI, découverte des plugins, registre et catalogue de skills.
 - `src/yamcps/cli_extensions.py` et `src/yamcps/diagnostics.py` : commandes CLI des plugins
   (`yamcps.cli`) et lignes `Check` partagées par `doctor` et `doctor_checks()`.
@@ -20,7 +19,6 @@ et pour le workflow de contribution ; lire `README.md` pour le comportement util
 - `src/yamcps/scaffold.py` et `src/yamcps/templates/new_plugin` : `yamcps new-plugin`. Le plugin
   généré doit passer Ruff, mypy strict et ses tests (`tests/test_new_plugin.py`).
 - `plugins/yamcps-demo` : exemple de distribution autonome et skill embarqué.
-- `plugins/yamcps-demo-rag` : démo autonome du contrat de backend RAG extensible.
 - `plugins/yamcps-demo-secrets` : démo du coffre interactif, token et Basic Auth sans API externe.
 - `tests` : tests du cœur et intégrations MCP.
 - `pyproject.toml` : versions Python, dépendances et configuration des outils.
@@ -56,9 +54,10 @@ dans le `README.md`. Ne pas les réintroduire dans ce dépôt.
   utilisent l’assistant déclarent `required_secrets() -> Iterable[SecretSpec]`.
 - Configurations facultatives : `required_configs()` et `configure_configs()`
   synchrones ; champs non secrets en JSON, secrets uniquement dans le vault.
-- RAG facultatif : déclarer ensemble `rag_config() -> RagConfig` et
-  `configure_rag(context: RagContext) -> None`, synchrones. Garder les modèles,
-  sources et écritures hors du démarrage ; le moteur injecte un contexte paresseux.
+- Le moteur ne contient aucun code RAG depuis 0.6.0 : la recherche documentaire est le
+  plugin `yamcps-core-rag`. Un connecteur qui déclare encore `rag_config` ou
+  `configure_rag` est refusé au chargement (`REMOVED_HOOKS`). Ne pas réintroduire de
+  fonctionnalité métier dans le moteur : passer par les points d’extension génériques.
 - Points d’extension génériques facultatifs (voir `CONTRIBUTING.md`) :
   `configure_peers(peers)` (vue en lecture seule des autres connecteurs, après leur
   configuration et avant `register()`), `doctor_checks() -> Iterable[Check]` et les
@@ -103,7 +102,7 @@ dans le `README.md`. Ne pas les réintroduire dans ce dépôt.
   pendant la transition. Ne pas prétendre que `unittest discover` couvre ses
   fonctions pytest. Ne pas convertir toute la suite sans demande liée à ce travail.
 - Maintenir une couverture de lignes strictement supérieure à 80 % pour `yamcps`,
-  `yamcps_demo`, `yamcps_demo_secrets` et `yamcps_demo_rag` ; contrôler avec Coverage et `--fail-under=81`.
+  `yamcps_demo` et `yamcps_demo_secrets` ; contrôler avec Coverage et `--fail-under=81`.
 - Pour les changements de protocole, plugins ou packaging, vérifier les intégrations
   pertinentes : mémoire, stdio, HTTP local et installation du wheel hors du dépôt.
 
@@ -117,13 +116,12 @@ ruff check src plugins .github/workflows tests
 mypy src plugins/*/src .github/workflows
 radon cc src plugins/*/src .github/workflows -s -a
 bandit -r src plugins/*/src .github/workflows
-coverage run --source=yamcps,yamcps_demo,yamcps_demo_secrets,yamcps_demo_rag -m pytest -q
+coverage run --source=yamcps,yamcps_demo,yamcps_demo_secrets -m pytest -q
 coverage report --show-missing --fail-under=81
 python -m unittest discover -s tests -p 'test_*.py'
 python -m build
 python -m build plugins/yamcps-demo --outdir plugins/yamcps-demo/dist
 python -m build plugins/yamcps-demo-secrets --outdir plugins/yamcps-demo-secrets/dist
-python -m build plugins/yamcps-demo-rag --outdir plugins/yamcps-demo-rag/dist
 ```
 
 Adapter les vérifications au changement ; une modification documentaire seule

@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from yamcps import Check, CommandError, Status
 from yamcps.cli_extensions import CLI_GROUP, cli_extensions, register_extension, run
 from yamcps.cli_parser import build_parser
-from yamcps.connectors import ConnectorError, configure_peers
+from yamcps.connectors import ConnectorError, configure_peers, load
 from yamcps.doctor import BUILTIN_COMMANDS, check_cli_extensions, check_plugin_diagnostics
 from yamcps.testing import collect_doctor_checks, run_cli
 
@@ -226,6 +226,30 @@ class CliExtensionTests(unittest.TestCase):
         self.entries[0].load.return_value = Mock(side_effect=ValueError("bad args"))
         with self.assertRaisesRegex(CommandError, "bad args"):
             register_extension(extension, argparse.ArgumentParser())
+
+
+class RemovedRagHookTests(unittest.TestCase):
+    def test_connectors_declaring_rag_hooks_are_refused(self) -> None:
+        def with_hooks(*hooks: str) -> type:
+            namespace = {hook: lambda self, *args: None for hook in hooks}
+            return type(
+                "Legacy",
+                (Plain,),
+                {"__init__": lambda self: Plain.__init__(self, "legacy"), **namespace},
+            )
+
+        for hooks, message in (
+            (("rag_config", "configure_rag"), "rag_config and configure_rag were removed"),
+            (("configure_rag",), "configure_rag were removed"),
+        ):
+            entry_point = Mock()
+            entry_point.load.return_value = with_hooks(*hooks)
+            with (
+                self.subTest(hooks=hooks),
+                patch("yamcps.connectors.discover", return_value={"legacy": entry_point}),
+                self.assertRaisesRegex(ConnectorError, f"{message}.*yamcps-core-rag"),
+            ):
+                load(["legacy"])
 
 
 if __name__ == "__main__":
